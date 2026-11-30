@@ -45,6 +45,9 @@ setup(
             'cmd_vel_noise_injector = cmd_vel_noise_injector.cmd_vel_noise_injector:main',
             'landmark_distance_bearing = lab5_vision.landmark_distance_bearing:main',
             'landmark_measurement_error = lab5_vision.landmark_measurement_error:main',
+            'ekf_localization = lab6_ekf_filter.ekf_localization:main',
+            'ekf_pose_error = lab6_ekf_filter.ekf_pose_error:main',
+            'map_odom_tf = lab6_ekf_filter.map_odom_tf:main',
         ],
     }
 )
