@@ -13,6 +13,7 @@ import numpy as np
 import yaml
 import rclpy
 from rclpy.node import Node
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.time import Time
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import CameraInfo
@@ -54,15 +55,25 @@ class EKFLocalization(Node):
         P('eps', 1e-4)                                     # |w| below this -> linear motion
         P('initial_pose', [-1.5, 0.0, 0.0])                # spawn pose in map (x, y, theta): -x -1.5 -y 0.0 in launch
         P('initial_std', [0.05, 0.05, 0.05])
-        P('q_scale_d', 1.0)                                # multiplies the Lab 5 distance variance (inflate if overconfident)
-        P('q_scale_theta', 1.0)                            # multiplies the Lab 5 bearing variance
+        dyn = ParameterDescriptor(dynamic_typing=True)
+        P('q_scale_d', 1.0, dyn)                           # multiplies the Lab 5 distance variance
+        P('q_scale_theta', 1.0, dyn)                       # multiplies the Lab 5 bearing variance
+        P('distance_offset', 0.0, dyn)                     # [m] added to measured distance (bias correction)
+        P('gate_chi2', 0.0, dyn)                           # Mahalanobis gate on innovation (0 = off); e.g. 25-100
+        P('init_offset_x', 0.0, dyn)                       # deliberate initial pose error [m] (for the demo)
+        P('init_offset_y', 0.0, dyn)
+        P('init_offset_yaw', 0.0, dyn)                     # [rad]
+        P('init_std_xy', 0.0, dyn)                         # >0 overrides initial_std for x, y [m]
+        P('init_std_theta', 0.0, dyn)                      # >0 overrides initial_std for theta [rad]
+        P('log_innovation', False)                         # print innovations to diagnose bias
         P('edge_margin', 5.0)                              # px; same as Lab 5 edge_margin_px
         P('min_points', 2)
         P('enable_updates', True)                          # False -> pure dead reckoning (for the demo)
 
         gp = lambda n: self.get_parameter(n).value
         self.alphas = gp('alphas'); self.eps = gp('eps')
-        self.qs_d = gp('q_scale_d'); self.qs_th = gp('q_scale_theta')
+        self.qs_d = float(gp('q_scale_d')); self.qs_th = float(gp('q_scale_theta'))
+        self.d_off = float(gp('distance_offset')); self.gate = float(gp('gate_chi2')); self.log_innov = gp('log_innovation')
         self.margin = gp('edge_margin'); self.min_pts = gp('min_points')
         self.enable_updates = gp('enable_updates')
         self.map_frame = gp('map_frame')
@@ -74,8 +85,14 @@ class EKFLocalization(Node):
         self.get_logger().info(f'Loaded {len(self.landmarks)} landmarks: {list(self.landmarks)}')
 
         # ---- state ----
-        self.mu = np.array(gp('initial_pose'), dtype=float)
-        self.Sigma = np.diag(np.square(gp('initial_std')))
+        self.mu = np.array(gp('initial_pose'), dtype=float) + np.array(
+            [float(gp('init_offset_x')), float(gp('init_offset_y')), float(gp('init_offset_yaw'))])
+        std = [float(v) for v in gp('initial_std')]
+        if float(gp('init_std_xy')) > 0.0:
+            std[0] = std[1] = float(gp('init_std_xy'))
+        if float(gp('init_std_theta')) > 0.0:
+            std[2] = float(gp('init_std_theta'))
+        self.Sigma = np.diag(np.square(std))
         self.t = None                    # time associated with the state
         self.initialized = False
         self.v = 0.0; self.w = 0.0       # last known velocity
@@ -160,6 +177,7 @@ class EKFLocalization(Node):
             return None                 # thin strip / partial side view
         bearing = math.atan((c['cx'] - x_p) / c['fx'])      # left-positive
         dist = h * c['fy'] / (delta_y_p * math.cos(bearing))
+        dist += self.d_off
         if not math.isfinite(dist) or dist <= 0.0:
             return None
         return dist, bearing
@@ -235,8 +253,17 @@ class EKFLocalization(Node):
         var_d, var_th = landmark_measurement_variance(d_meas)      # Lab 5 empirical model
         Q = np.diag([self.qs_d * var_d, self.qs_th * var_th])
         S = H @ self.Sigma @ H.T + Q
-        K = self.Sigma @ H.T @ np.linalg.inv(S)
         nu = np.array([d_meas - z_hat[0], wrap(th_meas - z_hat[1])])
+        maha = float(nu @ np.linalg.solve(S, nu))              # squared Mahalanobis distance of the innovation
+        if self.gate > 0.0 and maha > self.gate:
+            self.get_logger().warn(f'{color}: outlier rejected (maha={maha:.1f}, nu_d={nu[0]:+.2f}, nu_th={nu[1]:+.3f})',
+                                   throttle_duration_sec=1.0)
+            return False
+        K = self.Sigma @ H.T @ np.linalg.inv(S)
+        if self.log_innov:
+            self.get_logger().info(
+                f'{color}: d={d_meas:.2f} zhat={z_hat[0]:.2f} nu_d={nu[0]:+.3f} nu_th={nu[1]:+.4f} maha={maha:.1f}',
+                throttle_duration_sec=0.5)
         self.mu = self.mu + K @ nu
         self.mu[2] = wrap(self.mu[2])
         I_KH = np.eye(3) - K @ H
