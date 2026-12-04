@@ -1,0 +1,151 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,listings,xcolor,hyperref,float,caption}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,language=Python,
+  keywordstyle=\color{blue},commentstyle=\color{gray},numbers=left,numberstyle=\tiny}
+\newcommand{\figph}[3]{%  % file, width, caption
+  \begin{figure}[H]\centering
+  \IfFileExists{figs/#1}{\includegraphics[width=#2\linewidth]{figs/#1}}{\fbox{\parbox{0.6\linewidth}{\centering\vspace{2cm}TODO: insert \texttt{figs/\detokenize{#1}}\vspace{2cm}}}}
+  \caption{#3}\end{figure}}
+\newcommand{\code}[2]{\IfFileExists{code/#1}{\lstinputlisting[caption={#2}]{code/#1}}{\texttt{TODO: place code/\detokenize{#1}}}}
+\newcommand{\bmu}{\boldsymbol{\mu}}\newcommand{\bSig}{\boldsymbol{\Sigma}}
+
+\title{Lab 6: EKF Localization -- Filter}
+\author{Your Name \\ Course Name \\ Instructor}
+\date{\today}
+
+\begin{document}\maketitle
+
+\begin{abstract}
+We implement a landmark-based Extended Kalman Filter (EKF) localization system on a TurtleBot3 in simulation. 
+Distance and bearing measurements to color-coded cylindrical landmarks (Lab 5 vision pipeline) are fused with a velocity-based arc-motion prediction driven by odometry. 
+The system handles asynchronous data, the camera/robot frame offset, and publishes the \texttt{map}$\to$\texttt{odom} transform. 
+We evaluate the filter against ground truth and show that odometry drift is corrected whenever a landmark is observed.
+\end{abstract}
+
+\section{Introduction and System Overview}
+The robot state is the pose of \texttt{base\_link} in the map frame, $\bmu=[x,\,y,\,\theta]^\top$ with covariance $\bSig\in\mathbb{R}^{3\times3}$. 
+Prediction uses linear and angular velocity $(v,\omega)$ from \texttt{/odom}; correction uses the distance $d$ and bearing $\varphi$ to a landmark identified by its color (known correspondences). 
+Fig.~\ref{fig:arch} summarizes the nodes.
+\begin{figure}[H]\centering
+\fbox{\parbox{0.9\linewidth}{\centering
+\texttt{/odom} $\to$ \textbf{ekf\_localization} $\leftarrow$ \texttt{/vision\_<color>/corners}, \texttt{/camera/camera\_info}\\[2pt]
+\textbf{ekf\_localization} $\to$ \texttt{/ekf\_pose}, \texttt{/ekf\_pose\_corrected}\\[2pt]
+\texttt{/ekf\_pose} + \texttt{ground truth} $\to$ \textbf{ekf\_error} $\to$ \texttt{/ekf\_error/*}\\[2pt]
+\texttt{/ekf\_pose\_corrected} + TF(\texttt{odom}$\to$\texttt{base\_link}) $\to$ \textbf{map\_odom\_tf} $\to$ \texttt{/tf} (30\,Hz)}}
+\caption{Node architecture.}\label{fig:arch}\end{figure}
+
+\section{Assignment 1: Map File and Node Skeleton}
+The map is a YAML file mapping each landmark color to its coordinates and dimensions:
+\begin{lstlisting}[language={},numbers=none]
+landmarks:
+  red: {x: ..., y: ..., height: 0.5, radius: 0.1}
+  ...
+\end{lstlisting}
+YAML was chosen for readability and because it loads directly into a Python dictionary keyed by color, giving $O(1)$ retrieval of a landmark given the color of the topic on which a message arrives (the correspondence mapping). 
+The path is a ROS parameter (\texttt{map\_file}) settable from the launch command. 
+Landmark positions were taken from \texttt{worlds/landmarks.world}: red $(8.5,-5)$, green $(8.5,5)$, yellow $(-11.5,5)$, magenta $(-11.5,-5)$, cyan $(0,0)$ (metres).
+
+\section{Assignment 2: Vision Processing for All Landmarks}
+For every color in the map, the node builds the topic name \texttt{/vision\_<color>/corners} and creates a subscription whose callback is \texttt{functools.partial(corners\_cb, color)}. A single callback therefore serves all landmarks without duplicated code.
+From the corner points $\{(u_i,v_i)\}$ we compute the symmetry axis $u_p=\tfrac12(\min u_i+\max u_i)$ and pixel height $\Delta v=\max v_i-\min v_i$. Using the camera matrix ($f_x,f_y,c_x,c_y$ from \texttt{CameraInfo}):
+\begin{align}
+\varphi &= \arctan\!\left(\frac{c_x-u_p}{f_x}\right), &
+d &= \frac{h\,f_y}{\Delta v\cos\varphi}.
+\end{align}
+Measurements whose corner set touches the image border or has fewer than four points are discarded since the symmetry axis and height are then biased.
+Measurement noise is $Q=\mathrm{diag}(\sigma_d^2,\sigma_\varphi^2)$, taken directly from the Lab~5 empirical fit:
+$\sigma_d^2=1.6\times10^{-4}\,d^2$ (i.e.\ $\sigma_d\approx1.3\%$ of the measured distance) and $\sigma_\varphi^2=10^{-6}\,\mathrm{rad}^2$.
+Two scale factors (\texttt{q\_scale\_d}, \texttt{q\_scale\_theta}, default 1) allow inflating $Q$ if the filter is overconfident.
+
+\section{Assignment 3: EKF Localization Node}
+\subsection{Prediction (arc-motion model)}
+With $\Delta t$ the elapsed time and $\theta'=\theta+\omega\Delta t$:
+\begin{equation}
+\bmu^- = \bmu + \begin{cases}
+\begin{bmatrix} -\tfrac{v}{\omega}\sin\theta+\tfrac{v}{\omega}\sin\theta' \\ \tfrac{v}{\omega}\cos\theta-\tfrac{v}{\omega}\cos\theta' \\ \omega\Delta t\end{bmatrix} & |\omega|\ge\epsilon\\[10pt]
+\begin{bmatrix} v\cos\theta\,\Delta t \\ v\sin\theta\,\Delta t \\ 0\end{bmatrix} & |\omega|<\epsilon
+\end{cases}
+\end{equation}
+The linear branch avoids division by zero ($\epsilon=10^{-4}$). The covariance is
+$\bSig^-=G\bSig G^\top+V M V^\top$, where $G=\partial g/\partial\bmu$, $V=\partial g/\partial(v,\omega)$ and
+$M=\mathrm{diag}(\alpha_1v^2+\alpha_2\omega^2,\ \alpha_3v^2+\alpha_4\omega^2)$. For the arc case
+\begin{align}
+G&=I+\begin{bmatrix}0&0&\tfrac{v}{\omega}(\cos\theta'-\cos\theta)\\0&0&\tfrac{v}{\omega}(\sin\theta'-\sin\theta)\\0&0&0\end{bmatrix},\\
+V&=\begin{bmatrix}
+\tfrac{\sin\theta'-\sin\theta}{\omega} & \tfrac{v(\sin\theta-\sin\theta')}{\omega^2}+\tfrac{v\Delta t\cos\theta'}{\omega}\\
+\tfrac{\cos\theta-\cos\theta'}{\omega} & -\tfrac{v(\cos\theta-\cos\theta')}{\omega^2}+\tfrac{v\Delta t\sin\theta'}{\omega}\\
+0&\Delta t\end{bmatrix}.
+\end{align}
+
+\subsection{Frame handling}
+The measurement is expressed at the camera-lens frame \texttt{camera\_rgb\_frame}, offset from \texttt{base\_link} by $(o_x,o_y,o_\theta)$ (read from TF). The predicted base pose is transformed to the camera pose
+\begin{equation}
+\begin{bmatrix}x_c\\y_c\\\theta_c\end{bmatrix}=
+\begin{bmatrix}x+o_x\cos\theta-o_y\sin\theta\\ y+o_x\sin\theta+o_y\cos\theta\\ \theta+o_\theta\end{bmatrix}.
+\end{equation}
+With landmark $(m_x,m_y)$, $\delta_x=m_x-x_c$, $\delta_y=m_y-y_c$, $q=\delta_x^2+\delta_y^2$:
+\begin{equation}
+\hat z=\begin{bmatrix}\sqrt q\\ \operatorname{atan2}(\delta_y,\delta_x)-\theta_c\end{bmatrix},\quad
+H_c=\begin{bmatrix}-\tfrac{\delta_x}{\sqrt q}&-\tfrac{\delta_y}{\sqrt q}&0\\ \tfrac{\delta_y}{q}&-\tfrac{\delta_x}{q}&-1\end{bmatrix},\quad
+H=H_c\,J,
+\end{equation}
+\begin{equation}
+J=\frac{\partial(x_c,y_c,\theta_c)}{\partial(x,y,\theta)}=\begin{bmatrix}1&0&-o_x\sin\theta-o_y\cos\theta\\0&1&o_x\cos\theta-o_y\sin\theta\\0&0&1\end{bmatrix}.
+\end{equation}
+Multiplying by $J$ is equivalent to running the innovation in the camera frame and transforming the posterior back to the body frame.
+
+\subsection{Innovation}
+\begin{align}
+S&=H\bSig^-H^\top+Q,& K&=\bSig^-H^\top S^{-1},\\
+\bmu&=\bmu^-+K\,(z-\hat z),& \bSig&=(I-KH)\bSig^-(I-KH)^\top+KQK^\top,
+\end{align}
+with the bearing innovation wrapped to $(-\pi,\pi]$ (Joseph form used for numerical robustness).
+
+\subsection{Asynchronous data handling}
+Odometry and corner messages arrive on independent topics, so the filter is data-driven:
+(i) the state carries its own timestamp; (ii) the first valid measurement only initializes the time reference; 
+(iii) an odometry message triggers prediction only, with $\Delta t=t_{msg}-t_{state}$; (iv) a measurement triggers prediction over its $\Delta t$ using the last known velocity, followed by the innovation step; 
+(v) samples with $\Delta t<0$ are discarded without altering the state time; (vi) simultaneous measurements are processed sequentially, each as one loop iteration of Table~7.2.
+The pose and covariance (in the $x,y,\text{yaw}$ entries of the $6\times6$ matrix) are published on \texttt{/ekf\_pose}; a second topic \texttt{/ekf\_pose\_corrected} is published only after a measurement update (used by Assignment~5).
+
+\section{Assignment 4: Error Evaluation}
+The error node subscribes to ground truth and \texttt{/ekf\_pose} and publishes $e_x$, $e_y$, $\|e_{xy}\|$, $e_\theta$ (wrapped) and the filter's $1\sigma$ values on \texttt{/ekf\_error/*}.
+\figph{err_plot.png}{0.9}{EKF position and heading error (and $\sigma$) while the robot drives away from and back toward landmarks.}
+\figph{err_compare.png}{0.9}{Odometry-only (\texttt{enable\_updates:=false}) versus EKF position error.}
+\figph{rviz_ekf.png}{0.8}{RViz view of ground truth, odometry, and EKF pose (video: \texttt{ekf\_demo.mp4}).}
+\paragraph{Discussion.} When the robot moves away from all landmarks the error grows and $\sigma$ inflates (dead reckoning); once a landmark re-enters the view, the error contracts within a few measurements. 
+Summary: max error without updates \ldots\,m; with EKF \ldots\,m; RMS \ldots\,m. The error stays within $\sim3\sigma$ \ldots (comment on consistency).
+
+\section{Assignment 5: Map--Odom Transform}
+The localization yields $T_{map\,base}$; the odometry source provides $T_{odom\,base}$ through TF. The node computes
+\begin{equation}
+T_{map\,odom}=T_{map\,base}\;T_{odom\,base}^{-1}
+\end{equation}
+only when a pose incorporating a measurement arrives, stores it, and re-broadcasts it at 30\,Hz regardless of EKF rate. 
+Hence \texttt{odom}$\to$\texttt{base\_link} remains continuous (smooth), while \texttt{map}$\to$\texttt{odom} steps when drift is corrected. A static identity transform \texttt{world}$\to$\texttt{map} aligns the ground-truth frame.
+\figph{tf_tree.png}{0.8}{Transform tree from \texttt{rqt\_tf\_tree}.}
+\figph{rviz_frames.png}{0.8}{All frames moving through the environment (video: \texttt{tf\_demo.mp4}).}
+
+\section{Parameters and Tuning}
+\begin{table}[H]\centering
+\begin{tabular}{ll}\toprule Parameter & Value\\\midrule
+$\alpha_{1..4}$ & 0.1, 0.01, 0.01, 0.1 (tuned: \ldots)\\
+$\epsilon$ & $10^{-4}$\\
+initial pose / std & $(-1.5,\,0,\,0)$ / 0.05\\
+$Q$ scale factors (d, bearing) & 1, 1 (tuned: \ldots)\\
+edge margin & 3\,px\\\bottomrule\end{tabular}
+\caption{Filter parameters.}\end{table}
+
+\section{Conclusion}
+The EKF fuses velocity-based prediction with vision-based range/bearing measurements and removes odometry drift when landmarks are visible. 
+Key implementation concerns were asynchronous timing, the zero-angular-velocity singularity, the camera/body frame offset, and rejection of partially visible landmarks. 
+Possible improvements: Mahalanobis gating, using the width measurement, and a distance-dependent bearing variance.
+
+\appendix
+\section{Source Code}
+\code{ekf_localization.py}{ekf\_localization.py}
+\code{ekf_pose_error.py}{ekf\_pose\_error.py}
+\code{map_odom_tf.py}{map\_odom\_tf.py}
+\code{lab6_ekf_launch.py}{lab6\_ekf\_launch.py}
+\end{document}
