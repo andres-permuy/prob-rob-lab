@@ -103,17 +103,25 @@ class EKFLocalization(Node):
                             w=msg.width, h=msg.height)
 
     def odom_cb(self, msg):
-        self.v = msg.twist.twist.linear.x
-        self.w = msg.twist.twist.angular.z
+
         if not self.initialized:
-            return                      # time reference comes from the first measurement
+            self.v = msg.twist.twist.linear.x
+            self.w = msg.twist.twist.angular.z
+            return
+
         t = stamp_to_sec(msg.header.stamp)
         dt = t - self.t
+
         if dt < 0:
-            return                      # late sample: discard, keep system time
+            return
+
         if dt > 0:
             self.predict(dt)
             self.t = t
+
+        self.v = msg.twist.twist.linear.x
+        self.w = msg.twist.twist.angular.z
+
         self.publish(self.pose_pub)
 
     def corners_cb(self, color, msg):
@@ -188,9 +196,15 @@ class EKFLocalization(Node):
             self.mu = np.array([x + v * math.cos(th) * dt, y + v * math.sin(th) * dt, th])
             G[0, 2] = -v * math.sin(th) * dt
             G[1, 2] = v * math.cos(th) * dt
-            V = np.array([[math.cos(th) * dt, 0.0],
-                          [math.sin(th) * dt, 0.0],
-                          [0.0, dt]])
+            V = np.array([
+                [math.cos(th) * dt,
+                -0.5 * v * math.sin(th) * dt**2],
+
+                [math.sin(th) * dt,
+                0.5 * v * math.cos(th) * dt**2],
+
+                [0.0, dt]
+            ])
         else:                                                   # arc motion
             thn = th + w * dt
             r = v / w
