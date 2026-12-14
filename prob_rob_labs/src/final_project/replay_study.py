@@ -7,8 +7,8 @@ using specific ros applications to run automated sequences whose syntax and exec
 experiment.  
 
 AI (both ChatGPT & Claude) were used for the SECONDARY CODE SECTION to get the primary design working and connected to the
-rest of the experiment.  For PRIMARY code, AI was used as a discussion peer and guide to determine what needed to be written,
-however, the code was written manually.
+rest of the experiment.  For PRIMARY code, AI was used as a discussion peer and guide for help to determine what needed to be written since
+this kind of script is beyond normal testing.
 """
 
 import math
@@ -118,10 +118,14 @@ class EskfRunner:
         print(f"Calibration window: {begin / NS:.3f}s to {end / NS:.3f}s")
         print(f"Parked IMU readings available: {len(self.parked_imu)}")
 
+        parked_readings = []
+        for (stamp, readings) in self.parked_imu:
+            if begin <= stamp < end:
+                parked_readings.append(readings)
 
         # Map each IMU channel to:
         # 1. Its corresponding position in the ESKF state vector.
-        # 2. The configuration key containing its calibrated standard deviation.
+        # 2. The configuration key containing its calibrated standard deviation.                
         biases = {'gyro': (BG, 'std_bg_calibrated'), 'accel': (BA, 'std_ba_calibrated')}
 
         # Iterate through the IMU channels enabled for this filter configuration.
@@ -130,8 +134,9 @@ class EskfRunner:
             if not init[key + '_bias_calibration']:
                 continue
             # The resulting samples contain only measurements from the configured stationary calibration window.
-            samples = [z[channel] for stamp, z in self.parked_imu if begin <= stamp < end]
+            samples = [reading[channel] for reading in parked_readings]
             print(f"{key} calibration: {len(samples)} samples collected")
+
             if len(samples) < init['min_samples']:
                 raise ValueError(f"Insufficient parked {key} readings")
             index, std_key = biases[key]
