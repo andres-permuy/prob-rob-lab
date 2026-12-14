@@ -12,7 +12,8 @@ The final project compares wheel encoders, an IMU, and both sensors together on 
 |---|---|
 | [final_project_launch.py](../../prob_rob_labs/launch/final_project_launch.py) | Starts the experiment with the bundled recordings or a selected bag. |
 | [final_project.yaml](../../prob_rob_labs/config/final_project.yaml) | Defines sensor combinations, robot geometry, initialization, noise settings, and timing. |
-| [experiment.py](../../prob_rob_labs/src/final_project/experiment.py) | Reads the bags, starts a separate replay for each drive, and writes the individual CSVs. |
+| [automated_eval.py](../../prob_rob_labs/src/final_project/automated_eval.py) | Reads the bags, runs every filter configuration on each drive, writes the individual CSVs, and calls report.py after a full run. |
+| [experiment.py](../../prob_rob_labs/src/final_project/experiment.py) | Earlier version of the evaluation script, kept for reference. The launch and `ros2 run prob_rob_labs final_project` no longer use it. |
 | [eskf.py](../../prob_rob_labs/src/final_project/eskf.py) | Implements the ESKF, motion and measurement models, event timing, and error calculations. |
 | [report.py](../../prob_rob_labs/src/final_project/report.py) | Combines the current summaries, archives the traces, and draws the five report figures. |
 | [reference_ros_bag/](../../prob_rob_labs/src/final_project/reference_ros_bag/) | Contains an MCAP and its metadata for each recorded drive. |
