@@ -26,3 +26,5 @@ htmlcov/
 .DS_Store
 ~$*
 ~WRL*.tmp
+__pycache__/
+*.pyc

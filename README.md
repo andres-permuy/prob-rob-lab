@@ -146,3 +146,71 @@ Add an Image display for `/vision_cyan/image_raw`.
 - Keep assignment calculations in separate scripts and reuse their functions from the ROS nodes.
 - Follow the professor's templates and lecture notation, keep changes focused on the lab, and preserve earlier submissions.
 - Export the final Overleaf PDF, `.tex` source, and report figures to the Lab 5 submission folder for archiving.
+---
+
+## Lab 6: EKF Localization (Filter)
+
+Landmark-based Extended Kalman Filter localization for the TurtleBot3 in the *Among Landmarks* world.
+The filter predicts with the arc-motion model driven by `/odom` velocities and corrects with
+distance/bearing measurements to the colored landmarks produced by the Lab 5 vision pipeline.
+
+### What is implemented
+
+| Assignment | Implementation |
+|---|---|
+| 1. Map file + node skeleton | `prob_rob_labs/config/landmarks.yaml` (color → x, y, height, radius), loaded from the `map_file` parameter |
+| 2. Vision for all landmarks | One shared callback for every color (`functools.partial`), reusing `lab5_vision` geometry and variance functions |
+| 3. EKF node | `src/lab6_ekf_filter/ekf_localization.py`, publishes `/ekf_pose` (`PoseWithCovarianceStamped`, `map` frame) |
+| 4. Error vs. ground truth | `src/lab6_ekf_filter/ekf_pose_error.py`, publishes `/ekf_error/*` |
+| 5. `map`→`odom` transform | `src/lab6_ekf_filter/map_odom_tf.py`, broadcasts at 30 Hz |
+
+Report: `lab6_report/lab6_report.tex`
+
+### Design notes
+- **State:** pose of `base_link` in `map`, `[x, y, theta]`, with 3x3 covariance.
+- **Asynchronous data:** the state carries its own timestamp. The first valid measurement only sets the time
+  reference. Odometry messages run prediction only; a measurement runs prediction over its elapsed time, then the
+  innovation step. Negative elapsed time (late samples) is discarded.
+- **Zero angular velocity:** below `eps` the motion model switches to straight-line motion.
+- **Frames:** the measurement is in `camera_rgb_frame`; the predicted base pose is transformed to the camera pose
+  (offset read from TF), and the Jacobian is chained back to the base pose.
+- **Measurement noise:** from the Lab 5 empirical model (`landmark_measurement_variance`), with optional
+  scale factors `q_scale_d` and `q_scale_theta`.
+- **Measurement filtering:** same rules as Lab 5 (detections touching the image edge or with the wrong
+  aspect ratio are dropped).
+- **Transform tree:** `/ekf_pose_corrected` is published only after a measurement update; `map_odom_tf` uses it to
+  recompute `map`→`odom` so the transform changes only when a measurement is fused.
+
+### Running
+
+```bash
+# Gazebo must be able to find the landmark models
+export GZ_SIM_RESOURCE_PATH=$HOME/ros2_ws/src/prob-rob-lab/models/models:$GZ_SIM_RESOURCE_PATH
+export TURTLEBOT3_MODEL=waffle_pi
+
+# Terminal 1: simulation (also starts the vision processors and ground-truth publishers)
+ros2 launch prob_rob_labs turtlebot3_among_landmarks_launch.py
+
+# Terminal 2: Lab 6 nodes (static world->map, EKF, error node, map->odom publisher)
+ros2 launch prob_rob_labs lab6_ekf_launch.py
+
+# Terminal 3: drive (the robot expects TwistStamped on /cmd_vel)
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p stamped:=true -p speed:=0.2 -p turn:=0.5
+```
+
+Launch arguments: `map_file`, `enable_updates` (`false` = odometry-only dead reckoning, useful for comparison),
+`csv_path` (log errors to CSV), `start_vision` (set `true` only if the vision pipeline is not already running).
+
+### Topics
+
+| Topic | Type | Description |
+|---|---|---|
+| `/ekf_pose` | `geometry_msgs/PoseWithCovarianceStamped` | Filter estimate (prediction and correction) |
+| `/ekf_pose_corrected` | `geometry_msgs/PoseWithCovarianceStamped` | Published only after a measurement update |
+| `/ekf_error/{x,y,position,theta}` | `std_msgs/Float64` | Error versus `/tb3/ground_truth/pose` |
+| `/ekf_error/sigma_{x,y,theta}` | `std_msgs/Float64` | 1-sigma values from the filter covariance |
+| `/tf` | `tf2_msgs/TFMessage` | `map`→`odom` at 30 Hz |
+
+### Tunable parameters (`ekf_localization`)
+`alphas` (motion noise), `eps`, `initial_pose`, `initial_std`, `q_scale_d`, `q_scale_theta`, `edge_margin`,
+`min_points`, `enable_updates`.

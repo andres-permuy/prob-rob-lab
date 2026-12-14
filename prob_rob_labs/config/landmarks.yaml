@@ -1,0 +1,8 @@
+# Lab 6 map file. Keys = landmark color (match /vision_<color>/corners topics).
+# Positions are the <pose> values of landmarks.world (prob_rob_labs/worlds/landmarks.world).
+landmarks:
+  red: {x: 8.5, y: -5.0, height: 0.5, radius: 0.1}
+  green: {x: 8.5, y: 5.0, height: 0.5, radius: 0.1}
+  magenta: {x: -11.5, y: -5.0, height: 0.5, radius: 0.1}
+  yellow: {x: -11.5, y: 5.0, height: 0.5, radius: 0.1}
+  cyan: {x: 0.0, y: 0.0, height: 0.5, radius: 0.1}
