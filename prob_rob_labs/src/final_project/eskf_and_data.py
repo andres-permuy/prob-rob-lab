@@ -139,6 +139,9 @@ class ESKF:
     # Measurement Models
     # ==============================================
 
+    # This section is where I setup the different sensors
+
+    # Wheel encoders
     def update_encoders(self, z, wheel_radius, wheel_separation, R):
         """Correct the state using right and left wheel encoder rates.
 
@@ -160,4 +163,27 @@ class ESKF:
 
         # Predict the wheel rates and apply the shared correction.
         z_pred = H @ self.x
+        self.correct(z, z_pred, H, R)
+
+
+    # IMU
+    def update_imu(self, z, R, imu_lever_arm_x=0.0):
+        """Correct the state using the gyro and forward accelerometer.
+
+        Args:
+            z: Yaw rate in [rad/s], then forward acceleration in [m/s^2.
+            R: 2 x 2 measurement covariance in the same order as z.
+            imu_lever_arm_x: Forward offset of the IMU in metres.
+        """
+        omega, a, b_g, b_a = self.x[4:8]
+
+        # Predict both sensor readings, including their estimated biases.
+        z_pred = np.array([omega + b_g, a + b_a - imu_lever_arm_x * omega**2])
+
+        # Differentiate the two predicted readings in state order.
+        H = np.array([
+            [0, 0, 0, 0, 1,                            0, 1, 0],
+            [0, 0, 0, 0, -2 * imu_lever_arm_x * omega, 1, 0, 1],
+        ])
+
         self.correct(z, z_pred, H, R)
