@@ -4,6 +4,7 @@ AI disclosure: Claude was used as a discussion peer to explain the structure and
 ROS 2 APIs. The program logic is handwritten.
 """
 import argparse
+import csv
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +32,10 @@ TOPICS = {
 }
 POSE_TOPICS = ('odom', 'truth')
 
+# column names for the per-config trace CSVs. from Lab 6 plotter and PlotJuggler.
+TRACE_COLUMNS = 't,ex,ey,epos,etheta,sx,sy,sth,x,y,theta,gx,gy,gtheta'
+SUMMARY_COLUMNS = ['config', 'n_samples', 'ate_rmse_m', 'heading_rmse_deg', 'final_err_m']
+
 
 def find_bags(root):
     """(list) Return root if it is a bag folder, else the bag folders directly inside it."""
@@ -38,9 +43,10 @@ def find_bags(root):
         return [root]
     return sorted(meta.parent for meta in root.glob('*/metadata.yaml'))
 
+
 def run_filters(events, settings):
     """(tuple) Replay one drive's events thru every filter configs.
-    
+
     Args:
         events: (stamp_ns, kind, values) tuples from read_bag.
         settings: Contents of config/final_project.yaml.
@@ -53,7 +59,7 @@ def run_filters(events, settings):
 
     def collect(stamp, states):
         """Store one scoring sample from every filter.
-        
+
         Args:
             stamp: Sample time in nanoseconds.
             states: {config: filter}, each with state vector x and covariance P.
@@ -67,6 +73,25 @@ def run_filters(events, settings):
     # eskf Dispatcher steps every filter thru the events in time order and calls collect at each 50hz scoring tick.
     eskf.Dispatcher(settings, collect).replay(events)
     return np.asarray(ticks), estimates
+
+
+def save_results(drive_dir, tables, summary):
+    """(None) Write one trace CSV per config and a summary.csv for one drive.
+
+    Args:
+        drive_dir: pathlib.Path folder for this drive, created if missing.
+        tables: {config: array} from eskf.compare, one row per scoring tick.
+        summary: rows of (config, n_samples, pos RMSE m, heading RMSE deg, final error m).
+    """
+    drive_dir.mkdir(parents=True, exist_ok=True)
+    for name, table in tables.items():
+        np.savetxt(drive_dir / f'{name}.csv', table, delimiter=',', header=TRACE_COLUMNS, comments='')
+
+    with open(drive_dir / 'summary.csv', 'w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(SUMMARY_COLUMNS)
+        writer.writerows(summary)
+
 
 # small helper, yaw comes from our Lab4 work.
 def pose_row(msg):
@@ -137,9 +162,10 @@ def main():
         events, poses = read_bag(bag)
         t, estimates = run_filters(events, settings)
         tables, summary = eskf.compare(t, estimates, poses, settings['max_gap_s'])
+        save_results(out/bag.name, tables, summary)
 
-        # temp printout, replaced by the CSV export in the next step
-        print(f'\n{bag.name}   {len(t)} samples')
+        # print out the summary of the run
+        print(f'\n{bag.name}   {len(t)} samples -> {out/bag.name}')
         print(f'{"config":<12}{"pos RMSE [m]":>14}{"heading RMSE [deg]":>20}{"final [m]":>12}')
         for name, _, pos, heading, final in summary:
             print(f'{name:<12}{pos:14.6f}{heading:20.6f}{final:12.6f}')
