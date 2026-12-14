@@ -4,8 +4,10 @@ AI USAGE DISCLAIMER + ADAPTED FROM LAB 4, ASSIGNMENT 9!!!
 As described in our project proposal, we wanted to automate the experiment to ensure that each sensor configuration was evaluated
 consistently using identical prerecorded trajectories.
 
-Codex was used to assist in simplifying the ROS 2 rosbag reader, data collection, vizualization/graphing, and data export 
-functionality contained in this script.
+Codex assisted with the ROS 2 bag reader, data collection, output paths, and CSV export.  It was also used to make sure our output were
+saved in the correct folders in our repo.
+
+The report plots are generated separately in report.py.
 
 The rosbag reading implementation was also adapted from our work in Lab 4, Assignment 9.
 
@@ -110,6 +112,17 @@ def run(bag, settings, out):
     for key, _, pos, yaw, final in summary:
         print(f'{key:<14}{pos:12.6f}{yaw:14.6f}{final:12.6f}')
 
+def submission_directory(share):
+    package = (share / 'package.xml').resolve().parent
+    if (package / 'src/final_project/experiment.py').is_file():
+        return package.parent / 'submission/final_project'
+    for parent in share.parents:
+        if (parent / '.colcon_install_layout').is_file():
+            matches = list((parent.parent / 'src').glob('*/prob_rob_labs/src/final_project/experiment.py'))
+            if len(matches) == 1:
+                return matches[0].parents[3] / 'submission/final_project'
+            break
+    raise SystemExit('Cannot locate a unique lab checkout. Use ros2 run prob_rob_labs final_project --out DIR.')
 
 def main():
     """Run one bag or all immediate bag folders in a collection."""
@@ -117,7 +130,7 @@ def main():
     share = get_package_share_path('prob_rob_labs')
     parser.add_argument('bag', type=Path, nargs='?', default=share / 'reference_ros_bag',
                         help='One recording or a collection. Defaults to all bundled drives.')
-    parser.add_argument('--out', type=Path, default=Path.home() / 'eskf_lab_results')
+    parser.add_argument('--out', type=Path, help='Write only per-drive CSVs to this directory.')
     args = parser.parse_args()
     root = args.bag.expanduser().resolve()
     bags = [root] if (root / 'metadata.yaml').is_file() else sorted(
@@ -128,5 +141,23 @@ def main():
     # Read the copy installed by the existing lab package.
     config = share / 'config' / 'final_project.yaml'
     settings = yaml.safe_load(config.read_text())
+
+    # Keep explicit exports independent of the submission and its plots.
+    if args.out is not None:
+        output = args.out.expanduser().resolve()
+    else:
+        submission = submission_directory(share)
+        output = submission / 'data/runs'
+
+    # Only a full bundled replay refreshes the shared report files.
+    full_report = args.out is None and root == (share / 'reference_ros_bag').resolve()
+    if full_report:
+        from . import report
+        if {bag.name for bag in bags} != set(report.DRIVES):
+            parser.error('The bundled drive list is incomplete or changed. Rebuild the lab package or use --out.')
+
     for bag in bags:
-        run(bag, settings, args.out.expanduser() / bag.name)
+        run(bag, settings, output / bag.name)
+
+    if full_report:
+        report.export(output, submission)

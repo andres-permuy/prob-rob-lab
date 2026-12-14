@@ -28,3 +28,6 @@ htmlcov/
 ~WRL*.tmp
 __pycache__/
 *.pyc
+
+# The per-drive CSVs are also bundled in the submission ZIP.
+/submission/final_project/data/runs/
