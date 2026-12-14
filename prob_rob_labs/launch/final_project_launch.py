@@ -1,5 +1,5 @@
 """
-This launch file serves as a wrapper for experiment.py, locating the installed executable and reference rosbags to allow the entire experiment to be 
+This launch file serves as a wrapper for automated_eval.py, locating the installed executable and reference rosbags to allow the entire experiment to be 
 executed with a single ROS 2 launch command.
 
 AI was used to validate that this launch file works, but the writing and autonomous launch assistance is in experiment.py, not here.
