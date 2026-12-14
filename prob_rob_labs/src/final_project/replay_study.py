@@ -150,9 +150,9 @@ class EskfRunner:
         self.parked_imu.clear()
         self.filter = ESKF(x, P, self.max_dt, process_var_per_sec=self.process_rates, command_model=self.command_model)
         self.t = t
-        print(f"Initial pose: {self.filter.x[:3]}")
-        print(f"Initial gyro bias: {self.filter.x[BG]:.8f}")
-        print(f"Initial accel bias: {self.filter.x[BA]:.8f}")
+        #print(f"Initial pose: {self.filter.x[:3]}")
+        #print(f"Initial gyro bias: {self.filter.x[BG]:.8f}")
+        #print(f"Initial accel bias: {self.filter.x[BA]:.8f}")
 
     def advance(self, t, *, snapshot=False):
         """(ESKF) Predict to a sensor update or scoring time.
@@ -186,8 +186,8 @@ class EskfRunner:
             self.t = t
 
 
-        print(f"Prediction: {self.t:.3f}s -> {t:.3f}s | Snapshot: {snapshot}")
-        print(f"Predicted pose: {state.x[:3]}")
+        #print(f"Prediction: {self.t:.3f}s -> {t:.3f}s | Snapshot: {snapshot}")
+        #print(f"Predicted pose: {state.x[:3]}")
 
         return state
 
@@ -207,8 +207,8 @@ class EskfRunner:
             self.advance(t)
         self.u = values
         self.expiry = t + self.command_model.get('cmd_timeout', 1.0)
-        print(f"Command received at {t:.3f}s: speed={values[0]:.3f}, yaw_rate={values[1]:.3f}")
-        print(f"Command expires at {self.expiry:.3f}s")
+        #print(f"Command received at {t:.3f}s: speed={values[0]:.3f}, yaw_rate={values[1]:.3f}")
+        #print(f"Command expires at {self.expiry:.3f}s")
 
     def on_imu(self, t, values):
         """Collect parked samples or update the filter with the enabled IMU channels.
@@ -227,8 +227,8 @@ class EskfRunner:
         self.last_imu = t
         state = self.advance(t)
         state.update_imu(values, self.R_imu, self.lever, rows=self.imu_rows)
-        print(f"IMU update at {t:.3f}s | Gyro: {values[0]:.6f} | Accel: {values[1]:.6f}")
-        print(f"Updated pose: {state.x[:3]}")
+        #print(f"IMU update at {t:.3f}s | Gyro: {values[0]:.6f} | Accel: {values[1]:.6f}")
+        #print(f"Updated pose: {state.x[:3]}")
 
     def on_joints(self, t, values):
         """Update the filter with the right and left wheel rates.
@@ -248,8 +248,8 @@ class EskfRunner:
 
         state.update_encoders(np.asarray(values), self.radius, self.wheel_separation, self.R_enc)
 
-        print(f"Wheel update at {t:.3f}s | Right: {values[0]:.4f} | Left: {values[1]:.4f}")
-        print(f"Updated pose: {state.x[:3]}")
+        #print(f"Wheel update at {t:.3f}s | Right: {values[0]:.4f} | Left: {values[1]:.4f}")
+        #print(f"Updated pose: {state.x[:3]}")
 
 
 # ========================================================
@@ -320,7 +320,7 @@ class Dispatcher:
                 states = {key: runner.advance(t, snapshot=True)
                           for key, runner in self.runners.items()}
                 self.output(stamp, states)
-                print(f"Scoring at {t:.3f}s")
+                #print(f"Scoring at {t:.3f}s")
             else:
                 if kind == 'command' and stamp < start and any(values):
                     raise ValueError('Nonzero command during calibration')

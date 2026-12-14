@@ -14,7 +14,6 @@ The final project compares wheel encoders, an IMU, and both sensors together on 
 | [final_project.yaml](../../prob_rob_labs/config/final_project.yaml) | Defines sensor combinations, robot geometry, initialization, noise settings, and timing. |
 | [automated_eval.py](../../prob_rob_labs/src/final_project/automated_eval.py) | Parses replay options, calls the study for each bag, and writes the results. |
 | [replay_study.py](../../prob_rob_labs/src/final_project/replay_study.py) | Initializes and calibrates filters, replays events on a shared clock, and scores the estimates. |
-| [experiment.py](../../prob_rob_labs/src/final_project/experiment.py) | Earlier version of the evaluation script, kept for reference. The launch and `ros2 run prob_rob_labs final_project` no longer use it. |
 | [eskf_and_data.py](../../prob_rob_labs/src/final_project/eskf_and_data.py) | Implements the active ESKF, including motion prediction and the wheel and IMU measurement updates. |
 | [ros_sensor_helper.py](../../prob_rob_labs/src/final_project/ros_sensor_helper.py) | Reads MCAP bags and decodes ROS 2 messages into timed events and reference poses. |
 | [report.py](../../prob_rob_labs/src/final_project/report.py) | Combines the current summaries, archives the traces, and draws the five report figures. |
@@ -26,11 +25,11 @@ The final project compares wheel encoders, an IMU, and both sensors together on 
 
 Use the course ROS 2 Jazzy environment with colcon, the ROS 2 MCAP storage plugin, `rosbag2_py`, the standard message packages, NumPy, PyYAML, and Matplotlib. The [package manifest](../../prob_rob_labs/package.xml) lists the dependencies. For a course machine missing Matplotlib, install `python3-matplotlib`.
 
-From the workspace root, build the Python lab package and run the experiment in one terminal. The commands assume the checkout is one directory below `src/`.
+From the workspace root, build the Python lab package and run the experiment in one terminal. The commands assume the checkout is at `src/prob_rob_labs_ros_2/`; adjust the build path if your checkout has a different name.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-colcon build --symlink-install --paths src/*/prob_rob_labs
+colcon build --symlink-install --paths src/prob_rob_labs_ros_2/prob_rob_labs
 source install/setup.bash
 ros2 launch prob_rob_labs final_project_launch.py
 ```
@@ -49,16 +48,16 @@ The [launch file](../../prob_rob_labs/launch/final_project_launch.py) and [confi
 
 ### Generated Data
 
-Both `ros2 launch prob_rob_labs final_project_launch.py` and `ros2 run prob_rob_labs final_project` write to this checkout's `submission/final_project/` directory. You can start either command from any directory after sourcing the workspace.
+By default, both `ros2 launch prob_rob_labs final_project_launch.py` and `ros2 run prob_rob_labs final_project` write to this checkout's `submission/final_project/` directory. You can start either command from any directory after sourcing the workspace.
 
 | Output | Contents |
 |---|---|
 | [data/nominal_replay.csv](data/nominal_replay.csv) | One row per recording and estimator. Nine drives × seven estimates give 63 comparisons. |
 | [data/replay_results.zip](data/replay_results.zip) | Seven traces and one summary per drive, for a total of 72 CSV files. |
-| `data/runs/<drive>/` | Unpacked copies for inspecting a run or importing traces into PlotJuggler. Git ignores this working directory. |
+| `data/runs/<drive>/` | Unpacked copies for inspecting a run or importing traces into PlotJuggler. |
 | [figures/](figures/) | Five vector PDFs generated from the same replay. |
 
-A complete default run replaces the summary, archive, and PDFs after all five figures have rendered. The individual CSVs are written as each drive finishes. If a run stops early, the previous report files may still be present. Check for the completion line before using them.
+A complete default run regenerates the summary, archive, and five PDFs. The individual CSVs are written as each drive finishes. If a run stops early, the previous report files may still be present. Check for the completion line before using them.
 
 ### Report Figures
 
@@ -121,7 +120,7 @@ The `_cv` predictor propagates speed using the estimated acceleration. The `_cmd
 | `square_off_a`, `square_off_b` | Two square drives with the wheel-slip plugin disabled. |
 | `square_slip_a`, `square_slip_b` | Two square drives with wheel-slip compliance set to 0.5. |
 
-The [recording manifest](../../prob_rob_labs/src/final_project/reference_ros_bag/recordings.csv) lists the original final-project Gazebo trial IDs, retained topic counts, and file hashes. These recordings came from the final project. The two Lab 5 sweeps reuse the earlier trajectory pattern. Replaying a bag repeats the comparison on the same recorded sensor noise. It does not add an independent trial.
+The [recording manifest](../../prob_rob_labs/src/final_project/reference_ros_bag/recordings.csv) lists the original final-project Gazebo trial IDs, retained topic counts, and file hashes. These recordings came from the final project. The two Lab 5 sweeps reuse the earlier trajectory pattern. Replaying a bag repeats the comparison on the same recorded sensor noise. It does not add an independent trial. All nine recordings use the same nominal IMU noise scale; the recorded comparisons do not constitute an independent sensor-noise sweep.
 
 ---
 
@@ -138,7 +137,7 @@ ros2 launch prob_rob_labs final_project_launch.py bag:="$bags/demo"
 
 ### Export CSVs to a Separate Directory
 
-Use the executable with `--out` to test a parameter change without replacing the submission. Omit the bag path to process the nine bundled recordings. To supply another bag or collection, put its absolute path before `--out`.
+Use the executable with `--out` to export per-drive CSVs without replacing the submission. It reads the installed YAML settings; rebuild and source the workspace after changing the configuration. Omit the bag path to process the nine bundled recordings. To supply another bag or collection, put its absolute path before `--out`.
 
 ```bash
 out=$(mktemp -d "$HOME/eskf-replay.XXXXXXXX")
@@ -149,11 +148,11 @@ The result is `$out/<drive>/` for each selected recording. This mode skips the c
 
 ### Optional Lab 6 Error Plots
 
-From the repository root, use the [Lab 6 plotter](../lab6_EKF_filter/plot_errors.py) on two traces from a default run. Its labels are generic, so identify the selected configuration in the caption.
+From the repository root, use the [Lab 6 plotter](../lab6_EKF_filter/plot_errors.py) on two traces from a default run. Its labels are generic, so identify the selected configuration in the caption. Write these optional plots outside the submission figures directory.
 
 ```bash
 d="submission/final_project/data/runs/demo"
-python3 submission/lab6_EKF_filter/plot_errors.py "$d/encimu_cv.csv" "$d/odom.csv" --out submission/final_project/figures
+python3 submission/lab6_EKF_filter/plot_errors.py "$d/encimu_cv.csv" "$d/odom.csv" --out /tmp/final-project-lab6-plots
 ```
 
 ---
@@ -163,4 +162,4 @@ python3 submission/lab6_EKF_filter/plot_errors.py "$d/encimu_cv.csv" "$d/odom.cs
 > - Rebuild and source the workspace after changing installed files or adding recordings.
 > - The default output requires a source checkout. A standalone install or an ambiguous workspace requires an explicit `--out` path.
 > - The replay leaves the source bags, report text, and videos untouched.
-> - The bag reader follows Lab 4 Assignment 9. The command response and encoder model draw on Lab 4 odometry. AI tools contributed to the original estimator prototype, replay timing and scoring, ROS input handling, verification, report graphics, and the recent code reorganization.
+> - The bag reader follows Lab 4 Assignment 9. The command response and encoder model draw on Lab 4 odometry. AI tools contributed to the original estimator prototype, replay timing and scoring, ROS input handling, verification, report graphics, and the recent code reorganization. ChatGPT also assisted with reviewing and editing the README documentation. The provenance and permissibility of retained core code remain subject to clarification.

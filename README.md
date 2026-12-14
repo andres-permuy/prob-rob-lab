@@ -22,18 +22,18 @@ The **[TurtleBot3 final project](submission/final_project/README.md)** compares 
 
 ## Final Project Quick Start
 
-Use the course environment with ROS 2 Jazzy, colcon, MCAP support, NumPy, PyYAML, and Matplotlib. From the workspace root, build the Python package and run the replay in one terminal.
+Use the course environment with ROS 2 Jazzy, colcon, MCAP support, NumPy, PyYAML, and Matplotlib. From the workspace root, build the Python package and run the replay in one terminal. This assumes the checkout is at `src/prob_rob_labs_ros_2/`; adjust the build path if needed.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-colcon build --symlink-install --paths src/*/prob_rob_labs
+colcon build --symlink-install --paths src/prob_rob_labs_ros_2/prob_rob_labs
 source install/setup.bash
 ros2 launch prob_rob_labs final_project_launch.py
 ```
 
-A complete run writes the combined CSV and [trace archive](submission/final_project/data/replay_results.zip) to `submission/final_project/data/` and five PDFs to `submission/final_project/figures/`. Start with the [position and heading comparison](submission/final_project/figures/nominal_replay.pdf) to see all 63 results.
+A complete run writes the combined CSV and [trace archive](submission/final_project/data/replay_results.zip) to `submission/final_project/data/` and five PDFs to `submission/final_project/figures/`. Check for `Complete    9 drives, 63 comparisons, 5 figures` before using the outputs. Start with the [position and heading comparison](submission/final_project/figures/nominal_replay.pdf) to see all 63 results.
 
-See [Custom Launch Options](submission/final_project/README.md#custom-launch-options) to replay one bag or export CSVs to a separate directory.
+See [Custom Launch Options](submission/final_project/README.md#custom-launch-options) to replay one bag or export CSVs to a separate directory. AI usage is documented in the [final-project README](submission/final_project/README.md#important-notes); ChatGPT also assisted with reviewing and editing these README instructions.
 
 ---
 
