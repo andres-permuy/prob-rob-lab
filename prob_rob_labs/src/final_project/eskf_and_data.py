@@ -11,13 +11,14 @@ import numpy as np
 class ESKF:
     """Estimate the planar motion of the TurtleBot3."""
 
-    def __init__(self, x0, Cov_err, max_dt):
+    def __init__(self, x0, Cov_err, max_dt, process_var_per_sec=None):
         """Initialize the nominal state and error covariance.
 
         Args:
             x0: Initial eight-element nominal state.
             Cov_err: Initial 8 x 8 error-state covariance.
             max_dt: Maximum prediction substep in seconds.
+            process_var_per_sec: Eight process variance rates, in state order, per second.
         """
 
         # State [x, y, theta, v, omega, a, b_g, b_a].
@@ -29,11 +30,34 @@ class ESKF:
         # We need dt for max prediction substep [s].
         self.max_dt = max_dt
 
+        # Store one process variance rate per state in the same state order as x.
+        if process_var_per_sec is None:
+            process_var_per_sec = np.zeros(8)
+        self.process_var_per_sec = np.array(process_var_per_sec, dtype=float, copy=True)
+
     # ==============================================
     # Prediction
     # ==============================================
 
+
     def predict(self, dt):
+        """Advance the filter over an elapsed time interval.
+
+        Args:
+            dt: Total elapsed time in seconds.
+        """
+        # Measurements with the same timestamp need no prediction between them.
+        if dt <= 0.0:
+            return
+
+        # Split the interval into equal steps no longer than max_dt.
+        num_steps = math.ceil(dt / self.max_dt)
+        step_dt = dt / num_steps
+
+        for _ in range(num_steps):
+            self._predict_step(step_dt)
+
+    def _predict_step(self, dt):
         """Advance the nominal state and error covariance by one motion step.
 
         Adapted from Lab 4.
@@ -70,8 +94,9 @@ class ESKF:
         F[2, 4] = dt
         F[3, 5] = dt
 
-        # Propagate the existing error covariance through the motion step.
-        self.Cov_err = F @ self.Cov_err @ F.T
+        # Propagate the prior covariance and add process noise
+        Q_d = np.diag(self.process_var_per_sec * dt)
+        self.Cov_err = F @ self.Cov_err @ F.T + Q_d
 
     # ==============================================
     # Correction
@@ -89,7 +114,7 @@ class ESKF:
             R: Measurement noise covariance.
         """
     
-        # Subtract the predicted measurement from the actual measurement.
+        # Subtract predicted measurement from actual measurement.
         innovation = z - z_pred
 
         # Combine predicted measurement uncertainty with sensor noise.
