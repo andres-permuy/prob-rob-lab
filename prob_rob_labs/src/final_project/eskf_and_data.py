@@ -11,7 +11,7 @@ import numpy as np
 class ESKF:
     """Estimate the planar motion of the TurtleBot3."""
 
-    def __init__(self, x0, Cov_err, max_dt, process_var_per_sec=None):
+    def __init__(self, x0, Cov_err, max_dt, process_var_per_sec=None, command_model=None):
         """Initialize the nominal state and error covariance.
 
         Args:
@@ -20,6 +20,8 @@ class ESKF:
             max_dt: Maximum prediction substep in seconds.
             process_var_per_sec: Eight process variance rates, in state order, per second.
         """
+        # Config file setting imports
+        self.command_model = command_model
 
         # State [x, y, theta, v, omega, a, b_g, b_a].
         self.x = np.array(x0, dtype=float)
@@ -40,13 +42,13 @@ class ESKF:
     # ==============================================
 
 
-    def predict(self, dt):
+    def predict(self, dt, command=None):
         """Advance the filter over an elapsed time interval.
 
         Args:
             dt: Total elapsed time in seconds.
+            command: Optional (forward speed, yaw rate) command.
         """
-        # Measurements with the same timestamp need no prediction between them.
         if dt <= 0.0:
             return
 
@@ -55,9 +57,9 @@ class ESKF:
         step_dt = dt / num_steps
 
         for _ in range(num_steps):
-            self._predict_step(step_dt)
+            self._predict_step(step_dt, command)
 
-    def _predict_step(self, dt):
+    def _predict_step(self, dt, command=None):
         """Advance the nominal state and error covariance by one motion step.
 
         Adapted from Lab 4.
@@ -74,7 +76,25 @@ class ESKF:
         self.x[0] = px + v * dt * math.cos(theta_mid)
         self.x[1] = py + v * dt * math.sin(theta_mid)
         self.x[2] = math.remainder(theta + omega * dt, 2 * math.pi)
-        self.x[3] = v + self.x[5] * dt
+
+        # Config file settings from init
+        if command is None:
+            # Advance speed using the estimated acceleration.
+            self.x[3] = v + self.x[5] * dt
+        else:
+            # Appling the Lab 4 velocity lag and the project's acceleration limit.
+            p = self.command_model
+            u_v, u_omega = command
+            alpha_v = 0.1 ** (dt / p["tau_v_track"])
+            alpha_w = 0.1 ** (dt / p["tau_w"])
+
+            dv_requested = (1.0 - alpha_v) * (p["G_v"] * u_v - v)
+            dv_limit = p["a_max"] * dt
+            dv = np.clip(dv_requested, -dv_limit, dv_limit)
+
+            self.x[3] = v + dv
+            self.x[4] = alpha_w * omega + (1.0 - alpha_w) * p["G_w"] * u_omega
+            self.x[5] = dv / dt
 
         # F Jacobian
 
@@ -90,12 +110,30 @@ class ESKF:
         F[1, 3] = dt * math.sin(theta_mid)
         F[1, 4] = F[1, 2] * (dt / 2.0)
 
-        # Yaw rate advances heading, and acceleration advances forward speed.
+        # Yaw rate advances heading in both prediction modes.
         F[2, 4] = dt
-        F[3, 5] = dt
-
-        # Propagate the prior covariance and add process noise
         Q_d = np.diag(self.process_var_per_sec * dt)
+
+        if command is None:
+            # The acceleration state advances forward speed.
+            F[3, 5] = dt
+        else:
+            # The command model tracks yaw rate and recomputes acceleration.
+            F[4, 4] = alpha_w
+            F[5, 5] = 0.0
+
+            # Map speed and yaw-rate command errors into the state.
+            B = np.zeros((8, 2))
+            if abs(dv_requested) < dv_limit:
+                F[3, 3] = alpha_v
+                F[5, 3] = -(1.0 - alpha_v) / dt
+                B[3, 0] = (1.0 - alpha_v) * p["G_v"]
+                B[5, 0] = B[3, 0] / dt
+
+            B[4, 1] = (1.0 - alpha_w) * p["G_w"]
+            Sigma_u = np.diag(np.square(p["sigma_u"]))
+            Q_d += B @ Sigma_u @ B.T
+
         self.Cov_err = F @ self.Cov_err @ F.T + Q_d
 
     # ==============================================
