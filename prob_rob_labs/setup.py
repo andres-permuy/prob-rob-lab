@@ -42,6 +42,7 @@ setup(
     entry_points={
         'console_scripts': [
             'final_project = final_project.experiment:main',
+            'automated_eval = final_project.automated_eval:main',
             'door_controller = door_controller.door_controller:main',
             'feature_stats = lab3_bayes.feature_stats:main',
             'lab3_controller = lab3_bayes.controller:main',
