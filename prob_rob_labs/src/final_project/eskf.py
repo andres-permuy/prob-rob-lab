@@ -46,10 +46,6 @@ IMU_CHANNELS = ("gyro", "accel")
 def symmetrize(P):
     """
     AI-ASSISTED UTILITY!!!
-
-    Remove roundoff asymmetry.
-    Args: P is a covariance matrix.
-    Returns: The symmetric part of P.
     """
     return 0.5 * (P + P.T)
 
