@@ -9,6 +9,8 @@ The **[TurtleBot3 final project](submission/final_project/README.md)** compares 
 
 [Final Report](/src/prob_rob_labs_ros_2/submission/final_project/ESKF_Final_Project_Overleaf.pdf)
 
+/src/prob_rob_labs_ros_2/submission/final_project/ESKF_Final_Project_Overleaf.pdf
+
 
 ## Main Components
 
