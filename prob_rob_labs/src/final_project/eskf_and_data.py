@@ -205,7 +205,7 @@ class ESKF:
 
 
     # IMU
-    def update_imu(self, z, R, imu_lever_arm_x=0.0):
+    def update_imu(self, z, R, imu_lever_arm_x=0.0, rows=(0, 1)):
         """Correct the state using the gyro and forward accelerometer.
 
         Args:
@@ -224,4 +224,6 @@ class ESKF:
             [0, 0, 0, 0, -2 * imu_lever_arm_x * omega, 1, 0, 1],
         ])
 
-        self.correct(z, z_pred, H, R)
+        # Select the gyro and accelerometer rows
+        indices = list(rows)
+        self.correct(np.asarray(z)[indices], z_pred[indices], H[indices, :], R)

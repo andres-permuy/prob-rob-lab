@@ -24,8 +24,11 @@ If there are any issues please let us know!  app2164@columbia.edu
 
 import json
 import math
+from copy import deepcopy
 
 import numpy as np
+
+from .eskf_and_data import ESKF as PlanarESKF
 
 # State order: position, heading, forward speed, yaw rate, acceleration and biases.
 PX, PY, TH, V, W, A, BG, BA = range(8)
@@ -194,6 +197,15 @@ class MotionModel:
 # ==============================================
 
 
+class ReplayFilter(PlanarESKF):
+    """Expose the new filter's covariance under the evaluator's existing interface."""
+
+    @property
+    def P(self):
+        """Return the error covariance for replay snapshots."""
+        return self.Cov_err
+
+
 class EskfRunner:
     """Run a single sensor combination using its own state and clock."""
 
@@ -205,6 +217,7 @@ class EskfRunner:
         Args: common holds the shared YAML settings and spec selects sensors and motion.
         """
         self.model = MotionModel(common, spec["process"])
+        self.command_model = common["process"]["cmd"] if self.model.uses_command else None
         self.init = common["init"]
         self.sensors = spec["sensors"]
         robot, noise, timing = common["robot"], common["noise"], common["timing"]
@@ -218,13 +231,10 @@ class EskfRunner:
         self.imu_period = 1.0 / imu_hz if imu_hz else 0.0
         self.last_enc = self.last_imu = -math.inf
 
-        # The wheel Jacobian is constant for the entire drive.
+        # Load wheel geometry and rate measurement noise from the experiment settings.
         if "encoders" in self.sensors:
             self.radius = float(robot["wheel_radius"])
-            self.half = float(robot["wheel_separation"]) / 2.0
-            self.H_enc = np.zeros((2, N))
-            self.H_enc[:, V] = 1.0 / self.radius
-            self.H_enc[:, W] = (self.half / self.radius, -self.half / self.radius)
+            self.wheel_separation = float(robot["wheel_separation"])
             std = math.hypot(float(noise["enc_std"]), float(noise["enc_std_extra"]))
             self.R_enc = np.eye(2) * std ** 2
 
@@ -235,9 +245,6 @@ class EskfRunner:
         stds = [math.hypot(scale * float(noise[key + "_std_gz"]), float(noise[key + "_std_extra"]))
                 for key in IMU_CHANNELS if key in self.sensors]
         self.R_imu = np.diag(np.square(stds))
-        self.H_imu = np.zeros((2, N))
-        self.H_imu[0, W] = self.H_imu[0, BG] = 1.0
-        self.H_imu[1, A] = self.H_imu[1, BA] = 1.0
 
         # Set the clock only after calibration.
         self.u = STOPPED
@@ -274,7 +281,10 @@ class EskfRunner:
             P[index, index] = float(init[std_key]) ** 2
 
         self.parked_imu.clear()
-        self.filter = ESKF(x, P, self.max_dt)
+        self.filter = ReplayFilter(
+            x, P, self.max_dt,
+            process_var_per_sec=self.model.qc, command_model=self.command_model,
+        )
         self.t = t
 
     def advance(self, t, *, snapshot=False):
@@ -282,17 +292,19 @@ class EskfRunner:
         Args: t is in seconds. Set snapshot to leave the running filter unchanged.
         Returns: The predicted filter at t.
         """
-        state = self.filter
-        if snapshot:
-            state = ESKF(state.x, state.P, self.max_dt)
+        # A scoring sample must leave the filter and its covariance alone.
+        state = deepcopy(self.filter) if snapshot else self.filter
 
         # Split a step if the last command expires partway through it.
         begin = self.t
-        if begin < self.expiry < t:
-            state.predict(self.model, self.u, self.expiry - begin)
-            begin = self.expiry
-        command = self.u if begin < self.expiry else STOPPED
-        state.predict(self.model, command, t - begin)
+        if self.model.uses_command:
+            if begin < self.expiry < t:
+                state.predict(self.expiry - begin, command=self.u)
+                begin = self.expiry
+            command = self.u if begin < self.expiry else STOPPED
+            state.predict(t - begin, command=command)
+        else:
+            state.predict(t - begin)
         if not snapshot:
             self.t = t
         return state
@@ -322,15 +334,7 @@ class EskfRunner:
             return
         self.last_imu = t
         state = self.advance(t)
-        x = state.x
-
-        # Include the bias of each sensor and the forward offset of the IMU.
-        expected = np.array([x[W] + x[BG], x[A] + x[BA] - self.lever * x[W] ** 2])
-        self.H_imu[1, W] = -2.0 * self.lever * x[W]
-
-        # Apply all enabled IMU channels in one update.
-        rows = self.imu_rows
-        state.update(np.asarray(values)[rows], expected[rows], self.H_imu[rows], self.R_imu)
+        state.update_imu(values, self.R_imu, self.lever, rows=self.imu_rows)
 
     def on_joints(self, t, values):
         """
@@ -346,11 +350,7 @@ class EskfRunner:
         self.last_enc = t
         state = self.advance(t)
 
-        # Positive yaw increases the right wheel speed.
-        turn = self.half * state.x[W]
-        v = state.x[V]
-        expected = np.array([v + turn, v - turn]) / self.radius
-        state.update(values, expected, self.H_enc, self.R_enc)
+        state.update_encoders(np.asarray(values), self.radius, self.wheel_separation, self.R_enc)
 
 
 # ==============================================
