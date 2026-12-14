@@ -15,8 +15,9 @@ class ESKF:
         """Initialize the nominal state and error covariance.
 
         Args:
-            x0: Initial nominal state.
-            Cov_err: Initial error-state covariance.
+            x0: Initial eight-element nominal state.
+            Cov_err: Initial 8 x 8 error-state covariance.
+            max_dt: Maximum prediction substep in seconds.
         """
 
         # State [x, y, theta, v, omega, a, b_g, b_a].
@@ -33,6 +34,13 @@ class ESKF:
     # ==============================================
 
     def predict(self, dt):
+        """Advance the nominal state and error covariance by one motion step.
+
+        Adapted from Lab 4.
+
+        Args:
+            dt: Duration of this prediction step in seconds.
+        """
         px, py, theta, v, omega = self.x[:5]
 
         # Find heading halfway through the step
@@ -45,7 +53,7 @@ class ESKF:
         self.x[3] = v + self.x[5] * dt
 
         # F Jacobian
-        
+
         # Linearize the motion step in state order [x, y, theta, v, omega, a, b_g, b_a].
         F = np.eye(8)
 
@@ -70,28 +78,61 @@ class ESKF:
     # ==============================================
 
     def correct(self, z, z_pred, H, R):
+        """Apply a measurement correction to the nominal state and error covariance.
+
+        Adapted from Lab 4.
+
+        Args:
+            z: Measured values as a one-dimensional array.
+            z_pred: Predicted values in the same order as z.
+            H: Measurement Jacobian evaluated at the predicted state.
+            R: Measurement noise covariance.
+        """
     
-            # Subtract the predicted measurement from the actual measurement.
-            innovation = z - z_pred
-    
-            # Combine predicted measurement uncertainty with sensor noise.
-            S = H @ self.Cov_err @ H.T + R
-    
-            # Compute how much the innovation should change the state.
-            K = self.Cov_err @ H.T @ np.linalg.inv(S)
-            #print(innovation[0], S[0, 0], K[3, 0])
-    
-            # Applying correction
-            delta_x = K @ innovation
-            self.x = self.x + delta_x
-    
-            # Wrap the corrected heading into [-pi, pi].
-            self.x[2] = math.remainder(self.x[2], 2 * math.pi)
-    
-            # Update Covarience
-            self.Cov_err = (np.eye(8) - K @ H) @ self.Cov_err
-            self.Cov_err = (self.Cov_err + self.Cov_err.T) / 2.0
+        # Subtract the predicted measurement from the actual measurement.
+        innovation = z - z_pred
+
+        # Combine predicted measurement uncertainty with sensor noise.
+        S = H @ self.Cov_err @ H.T + R
+
+        # Compute how much the innovation should change the state.
+        K = self.Cov_err @ H.T @ np.linalg.inv(S)
+        #print(innovation[0], S[0, 0], K[3, 0])
+
+        # Applying correction
+        delta_x = K @ innovation
+        self.x = self.x + delta_x
+
+        # Wrap the corrected heading into [-pi, pi].
+        self.x[2] = math.remainder(self.x[2], 2 * math.pi)
+
+        # Update Covarience
+        self.Cov_err = (np.eye(8) - K @ H) @ self.Cov_err
+        self.Cov_err = (self.Cov_err + self.Cov_err.T) / 2.0
 
     # ==============================================
     # Measurement Models
     # ==============================================
+
+    def update_encoders(self, z, wheel_radius, wheel_separation, R):
+        """Correct the state using right and left wheel encoder rates.
+
+        Adapted from Lab 4.
+
+        Args:
+            z: Right and left wheel rates in [rad/s].
+            wheel_radius: Wheel radius in [m].
+            wheel_separation: Distance between the wheels in [m].
+            R: 2 x 2 wheel measurement covariance.
+        """
+        half_track = wheel_separation / 2.0
+
+        # Adapting the two wheel rows from Lab 4 to the eight-state filter.
+        H = np.array([
+            [0, 0, 0, 1 / wheel_radius,  half_track / wheel_radius, 0, 0, 0],
+            [0, 0, 0, 1 / wheel_radius, -half_track / wheel_radius, 0, 0, 0],
+        ])
+
+        # Predict the wheel rates and apply the shared correction.
+        z_pred = H @ self.x
+        self.correct(z, z_pred, H, R)
