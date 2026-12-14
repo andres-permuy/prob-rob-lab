@@ -4,10 +4,11 @@ AI disclosure: Claude was used as a discussion peer to explain the structure and
 ROS 2 APIs. The program logic is handwritten.
 """
 import argparse
-from collections import Counter
 from pathlib import Path
 
+import numpy as np
 import rosbag2_py
+import yaml
 from ament_index_python.packages import get_package_share_path
 from geometry_msgs.msg import TwistStamped
 from nav_msgs.msg import Odometry
@@ -37,6 +38,35 @@ def find_bags(root):
         return [root]
     return sorted(meta.parent for meta in root.glob('*/metadata.yaml'))
 
+def run_filters(events, settings):
+    """(tuple) Replay one drive's events thru every filter configs.
+    
+    Args:
+        events: (stamp_ns, kind, values) tuples from read_bag.
+        settings: Contents of config/final_project.yaml.
+    Returns:
+        t: Score times in seconds, 50 Hz from the start marker to the end marker.
+        estimates: {config: rows of (x, y, theta, sigma_x, sigma_y, sigma_theta)}.
+    """
+    ticks = []
+    estimates = {name: [] for name in settings['configs']}
+
+    def collect(stamp, states):
+        """Store one scoring sample from every filter.
+        
+        Args:
+            stamp: Sample time in nanoseconds.
+            states: {config: filter}, each with state vector x and covariance P.
+        """
+        ticks.append(stamp / eskf.NS)
+        for name, state in states.items():
+            # x[:3] is x, y, theta. Their std are the square roots of the first three diagonal entries of P.
+            sigma = np.sqrt(np.diag(state.P)[:3])
+            estimates[name].append((*state.x[:3], *sigma))
+
+    # eskf Dispatcher steps every filter thru the events in time order and calls collect at each 50hz scoring tick.
+    eskf.Dispatcher(settings, collect).replay(events)
+    return np.asarray(ticks), estimates
 
 # small helper, yaw comes from our Lab4 work.
 def pose_row(msg):
@@ -66,10 +96,11 @@ def read_bag(bag):
     reader.open(rosbag2_py.StorageOptions(uri=str(bag), storage_id='mcap'),
                 rosbag2_py.ConverterOptions('', ''))
 
-    # skip /clock and /tb3/ground_truth/pose, which we don't use for scoring.
+    # skip /clock and /tb3/ground_truth/pose, which not used for scoring.
     reader.set_filter(rosbag2_py.StorageFilter(topics=list(TOPICS)))
-    events = []
-    poses = {name: [] for name in POSE_TOPICS}
+
+    events = [] # what the filters may see
+    poses = {name: [] for name in POSE_TOPICS} # kept aside for scoring only
     while reader.has_next():
         # the third value is the recorder's receive time; timing comes from header stamps.
         topic, raw, _ = reader.read_next()
@@ -98,17 +129,20 @@ def main():
     bags = find_bags(root)
     if not bags:
         parser.error(f'no bags found in {root}')
+    # Filter settings: noise values, motion models and the six configurations.
+    settings = yaml.safe_load((share / 'config' / 'final_project.yaml').read_text())
     print(f'Output folder: {out}')
 
     for bag in bags:
         events, poses = read_bag(bag)
-        # temp check against recordings.csv, replaced after
-        kinds = Counter(kind for _, kind, _ in events)
-        markers = {kind: round(stamp / eskf.NS, 3)
-                   for stamp, kind, _ in events if kind in ('ready', 'start', 'end')}
-        print(f'{bag.name}: {len(events)} events {dict(kinds)}')
-        print(f"  truth {len(poses['truth'])} rows, odom {len(poses['odom'])} rows")
-        print(f'  markers (s): {markers}')
+        t, estimates = run_filters(events, settings)
+        tables, summary = eskf.compare(t, estimates, poses, settings['max_gap_s'])
+
+        # temp printout, replaced by the CSV export in the next step
+        print(f'\n{bag.name}   {len(t)} samples')
+        print(f'{"config":<12}{"pos RMSE [m]":>14}{"heading RMSE [deg]":>20}{"final [m]":>12}')
+        for name, _, pos, heading, final in summary:
+            print(f'{name:<12}{pos:14.6f}{heading:20.6f}{final:12.6f}')
 
 
 if __name__ == '__main__':
