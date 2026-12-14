@@ -80,11 +80,16 @@ class EskfRunner:
         ]
         self.R_imu = np.diag(np.square(stds))
 
+        print(f"Filter initialized | Sensors: {self.sensors}")
+        print(f"Process noise rates: {self.process_rates}")
+        print(f"Encoder period: {self.enc_period:.4f}s | IMU period: {self.imu_period:.4f}s")
+        print(f"IMU measurement covariance:\n{self.R_imu}")
         # Set the clock only after calibration.
         self.u = STOPPED
         self.expiry = -math.inf
         self.t = None
         self.parked_imu = []
+
 
     def start(self, t):
         """Initialize the filter using IMU readings from before the start marker.
@@ -102,29 +107,47 @@ class EskfRunner:
         P = np.diag(np.square(std, dtype=float))
 
 
-
-
         # Only use readings strictly before the start marker.
+        # We use the start time as the upper boundary of the calibration window.
         end = round(t * NS)
+
+        # Calculate the beginning of the calibration window.
         begin = end - round(init.get('calibration_window_s', 2.0) * NS)
+
+        print(f"\nStarting calibration at {t:.3f}s")
+        print(f"Calibration window: {begin / NS:.3f}s to {end / NS:.3f}s")
+        print(f"Parked IMU readings available: {len(self.parked_imu)}")
+
+
+        # Map each IMU channel to:
+        # 1. Its corresponding position in the ESKF state vector.
+        # 2. The configuration key containing its calibrated standard deviation.
         biases = {'gyro': (BG, 'std_bg_calibrated'), 'accel': (BA, 'std_ba_calibrated')}
+
+        # Iterate through the IMU channels enabled for this filter configuration.
         for channel in self.imu_rows:
             key = IMU_CHANNELS[channel]
             if not init[key + '_bias_calibration']:
                 continue
+            # The resulting samples contain only measurements from the configured stationary calibration window.
             samples = [z[channel] for stamp, z in self.parked_imu if begin <= stamp < end]
+            print(f"{key} calibration: {len(samples)} samples collected")
             if len(samples) < init['min_samples']:
                 raise ValueError(f"Insufficient parked {key} readings")
             index, std_key = biases[key]
             x[index] = np.mean(samples)
-            P[index, index] = float(init[std_key]) ** 2
 
+            # Update the corresponding diagonal entry of the initial covariance matrix using the calibrated standard deviation.
+            P[index, index] = float(init[std_key]) ** 2
+            
+            print(f"{key} bias: {x[index]:.8f} | Calibrated variance: {P[index, index]:.8f}")
+        
         self.parked_imu.clear()
         self.filter = ESKF(x, P, self.max_dt, process_var_per_sec=self.process_rates, command_model=self.command_model)
         self.t = t
-
-
-
+        print(f"Initial pose: {self.filter.x[:3]}")
+        print(f"Initial gyro bias: {self.filter.x[BG]:.8f}")
+        print(f"Initial accel bias: {self.filter.x[BA]:.8f}")
 
     def advance(self, t, *, snapshot=False):
         """(ESKF) Predict to a sensor update or scoring time.
@@ -142,16 +165,25 @@ class EskfRunner:
         # The study chooses when each command stops influencing prediction.
         # Split a step if the last command expires partway through it.
         begin = self.t
+
+        # Split prediction if the current command expires during this interval.
         if self.command_model is not None:
             if begin < self.expiry < t:
                 state.predict(self.expiry - begin, command=self.u)
                 begin = self.expiry
+
+            # Stop the robot once the command expires.
             command = self.u if begin < self.expiry else STOPPED
             state.predict(t - begin, command=command)
         else:
             state.predict(t - begin)
         if not snapshot:
             self.t = t
+
+
+        print(f"Prediction: {self.t:.3f}s -> {t:.3f}s | Snapshot: {snapshot}")
+        print(f"Predicted pose: {state.x[:3]}")
+
         return state
 
     def on_command(self, t, values):
@@ -164,10 +196,14 @@ class EskfRunner:
         # Ignore commands entirely for the command-independent model.
         if self.command_model is None:
             return
+
+        # Apply the previous command up to the arrival of the new command.
         if self.t is not None:
             self.advance(t)
         self.u = values
         self.expiry = t + self.command_model.get('cmd_timeout', 1.0)
+        print(f"Command received at {t:.3f}s: speed={values[0]:.3f}, yaw_rate={values[1]:.3f}")
+        print(f"Command expires at {self.expiry:.3f}s")
 
     def on_imu(self, t, values):
         """Collect parked samples or update the filter with the enabled IMU channels.
@@ -186,6 +222,8 @@ class EskfRunner:
         self.last_imu = t
         state = self.advance(t)
         state.update_imu(values, self.R_imu, self.lever, rows=self.imu_rows)
+        print(f"IMU update at {t:.3f}s | Gyro: {values[0]:.6f} | Accel: {values[1]:.6f}")
+        print(f"Updated pose: {state.x[:3]}")
 
     def on_joints(self, t, values):
         """Update the filter with the right and left wheel rates.
@@ -204,6 +242,9 @@ class EskfRunner:
         state = self.advance(t)
 
         state.update_encoders(np.asarray(values), self.radius, self.wheel_separation, self.R_enc)
+
+        print(f"Wheel update at {t:.3f}s | Right: {values[0]:.4f} | Left: {values[1]:.4f}")
+        print(f"Updated pose: {state.x[:3]}")
 
 
 # ========================================================
@@ -274,11 +315,16 @@ class Dispatcher:
                 states = {key: runner.advance(t, snapshot=True)
                           for key, runner in self.runners.items()}
                 self.output(stamp, states)
+                print(f"Scoring at {t:.3f}s")
             else:
                 if kind == 'command' and stamp < start and any(values):
                     raise ValueError('Nonzero command during calibration')
                 for runner in self.runners.values():
                     handlers[kind](runner, t, values)
+
+        print(f"Replaying {len(schedule)} scheduled events")
+        print(f"Trajectory: {ready / NS:.3f}s -> {end / NS:.3f}s")
+        print(f"Scoring period: {self.period / NS:.4f}s")
 
 
 # ==============================================================
@@ -350,9 +396,6 @@ def compare(t, estimates, poses, max_gap):
         if not np.isfinite(pose).all():
             raise ValueError(f"Nonfinite estimate for {name}")
 
-
-
-
         # Keep signed traces in radians and report heading RMSE in degrees.
         ex, ey, eth = (pose - truth).T
 
@@ -366,6 +409,13 @@ def compare(t, estimates, poses, max_gap):
         final_position_error = dist[-1]
         tables[name] = np.column_stack((t, ex, ey, dist, eth, sigma, pose, truth))
         summary.append((name, len(t), position_rmse, heading_rmse_deg, final_position_error))
+
+    print(f"{name}: Position RMSE={position_rmse:.4f}m | "
+          f"Heading RMSE={heading_rmse_deg:.4f}deg | "
+          f"Final error={final_position_error:.4f}m")
+    
+    
+    
     return tables, summary
 
 
@@ -389,3 +439,4 @@ def run_filters(events, settings):
     # Dispatch one stream of events and collect every configuration at each scoring tick.
     Dispatcher(settings, collect).replay(events)
     return np.asarray(ticks), estimates
+
