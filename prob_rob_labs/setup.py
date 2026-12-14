@@ -18,6 +18,14 @@ data_files=[
     (os.path.join('share', package_name, 'launch'), launch_files),
 ]
 
+# Keep each rosbag's metadata beside its MCAP in the installed package.
+for folder, _, files in os.walk('src/final_project/reference_ros_bag'):
+    destination = os.path.relpath(folder, 'src/final_project')
+    recordings = [os.path.join(folder, f) for f in files
+                  if f.endswith('.mcap') or f in ('metadata.yaml', 'recordings.csv')]
+    if recordings:
+        data_files.append((os.path.join('share', package_name, destination), recordings))
+
 setup(
     name=package_name,
     version='0.0.0',

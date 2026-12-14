@@ -65,6 +65,8 @@ common:
     imu_rate_hz: null
 
 # Compare the same three sensor combinations with and without commands.
+# AI DISCLAMER!!
+# The below format for the sensor configs was corrected/simplified by AI.
 configs:
   enc_cv:     {process: cv,  sensors: [encoders]}
   imu_cv:     {process: cv,  sensors: [gyro, accel]}

@@ -1,7 +1,16 @@
 """
-ADAPTED FROM LAB 4, ASSIGNMENT 9!!!
+AI USAGE DISCLAIMER + ADAPTED FROM LAB 4, ASSIGNMENT 9!!!
 
-Read the saved TurtleBot3 drives and write Lab 6 compatible CSVs."""
+As described in our project proposal, we wanted to automate the experiment to ensure that each sensor configuration was evaluated
+consistently using identical prerecorded trajectories.
+
+Codex was used to assist in simplifying the ROS 2 rosbag reader, data collection, vizualization/graphing, and data export 
+functionality contained in this script.
+
+The rosbag reading implementation was also adapted from our work in Lab 4, Assignment 9.
+
+The ESKF implementation, motion models, measurement models, replay sequencing, and error calculations are contained in eskf.py.
+"""
 
 import argparse
 import csv
@@ -86,7 +95,7 @@ def run(bag, settings, out):
     t = np.asarray(ticks)
     tables, summary = eskf.compare(t, estimates, poses, settings['max_gap_s'])
 
-    # Keep CSV names and units compatible with the existing plotter.
+    # CSV names and units
     out.mkdir(parents=True, exist_ok=True)
     for key, table in tables.items():
         np.savetxt(out / f'{key}.csv', table, delimiter=',', comments='',
@@ -105,7 +114,9 @@ def run(bag, settings, out):
 def main():
     """Run one bag or all immediate bag folders in a collection."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('bag', type=Path, help='Recording directory or collection')
+    share = get_package_share_path('prob_rob_labs')
+    parser.add_argument('bag', type=Path, nargs='?', default=share / 'reference_ros_bag',
+                        help='One recording or a collection. Defaults to all bundled drives.')
     parser.add_argument('--out', type=Path, default=Path.home() / 'eskf_lab_results')
     args = parser.parse_args()
     root = args.bag.expanduser().resolve()
@@ -115,7 +126,7 @@ def main():
         parser.error(f'No ROS 2 recordings found in {root}')
 
     # Read the copy installed by the existing lab package.
-    config = get_package_share_path('prob_rob_labs') / 'config' / 'final_project.yaml'
+    config = share / 'config' / 'final_project.yaml'
     settings = yaml.safe_load(config.read_text())
     for bag in bags:
         run(bag, settings, args.out.expanduser() / bag.name)

@@ -1,5 +1,9 @@
 # Probabilistic Robotics Labs
 
+## Final project · TurtleBot3 ESKF
+
+After building and sourcing the workspace, run `ros2 launch prob_rob_labs final_project_launch.py` to evaluate all nine included Gazebo recordings. See the [replay instructions](submission/final_project/README.md) and [recording manifest](prob_rob_labs/src/final_project/reference_ros_bag/recordings.csv).
+
 ## Lab 5: EKF Localization · Vision
 
 **Status:** Assignments 1–4 are complete, including simulation experiments and variance-model replay verification. Source code, recorded bags, figures, and videos are included. The report can be found here:
