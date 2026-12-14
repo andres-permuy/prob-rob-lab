@@ -4,9 +4,31 @@ AI disclosure: Claude was used as a discussion peer to explain the structure and
 ROS 2 APIs. The program logic is handwritten.
 """
 import argparse
+from collections import Counter
 from pathlib import Path
 
+import rosbag2_py
 from ament_index_python.packages import get_package_share_path
+from geometry_msgs.msg import TwistStamped
+from nav_msgs.msg import Odometry
+from rclpy.serialization import deserialize_message
+from sensor_msgs.msg import Imu, JointState
+from std_msgs.msg import String
+
+from lab4_odom.ekf_error import yaw_from_quaternion
+from . import eskf
+
+# Bag topic -> (str) name eskf expects, (type) message type
+# the first four feed the filters. odom and truth are only used for scoring.
+TOPICS = {
+    '/trajectory/status': ('status', String),
+    '/cmd_vel': ('command', TwistStamped),
+    '/imu': ('imu', Imu),
+    '/joint_states': ('joints', JointState),
+    '/odom': ('odom', Odometry),
+    '/tb3/ground_truth/odom': ('truth', Odometry),
+}
+POSE_TOPICS = ('odom', 'truth')
 
 
 def find_bags(root):
@@ -14,6 +36,50 @@ def find_bags(root):
     if (root / 'metadata.yaml').is_file():
         return [root]
     return sorted(meta.parent for meta in root.glob('*/metadata.yaml'))
+
+
+# small helper, yaw comes from our Lab4 work.
+def pose_row(msg):
+    """(tuple) Turn an Odometry msg into a (t,x,y,yaw) row.
+
+    Args:
+        msg: nav_msgs/Odometry
+    Returns:
+        time in seconds, position in metres and yaw in radians
+    """
+    pose = msg.pose.pose
+    t = eskf.timestamp(msg.header.stamp)/eskf.NS
+    return t, pose.position.x, pose.position.y, yaw_from_quaternion(pose.orientation)
+
+
+def read_bag(bag):
+    """(tuple) Read one recorded drive into filter inputs and comparison poses.
+
+    Args:
+        bag: pathlib.Path to a bag folder
+    Returns:
+        events: (stamp_ns, kind, values) tuples from eskf.decode, for the filters.
+        poses: {'odom': rows, 'truth': rows} of (t, x, y, yaw), for scoring only.
+    """
+    # same reader setup as Lab 4 assignment 9 (analyze_eval_run.py)
+    reader = rosbag2_py.SequentialReader()
+    reader.open(rosbag2_py.StorageOptions(uri=str(bag), storage_id='mcap'),
+                rosbag2_py.ConverterOptions('', ''))
+
+    # skip /clock and /tb3/ground_truth/pose, which we don't use for scoring.
+    reader.set_filter(rosbag2_py.StorageFilter(topics=list(TOPICS)))
+    events = []
+    poses = {name: [] for name in POSE_TOPICS}
+    while reader.has_next():
+        # the third value is the recorder's receive time; timing comes from header stamps.
+        topic, raw, _ = reader.read_next()
+        name, msg_type = TOPICS[topic]
+        msg = deserialize_message(raw, msg_type)
+        if name in poses:
+            poses[name].append(pose_row(msg))
+        else:
+            events.append(eskf.decode(name, msg))
+    return events, poses
 
 
 def main():
@@ -33,8 +99,16 @@ def main():
     if not bags:
         parser.error(f'no bags found in {root}')
     print(f'Output folder: {out}')
+
     for bag in bags:
-        print(f'{bag.name}: {bag}')
+        events, poses = read_bag(bag)
+        # temp check against recordings.csv, replaced after
+        kinds = Counter(kind for _, kind, _ in events)
+        markers = {kind: round(stamp / eskf.NS, 3)
+                   for stamp, kind, _ in events if kind in ('ready', 'start', 'end')}
+        print(f'{bag.name}: {len(events)} events {dict(kinds)}')
+        print(f"  truth {len(poses['truth'])} rows, odom {len(poses['odom'])} rows")
+        print(f'  markers (s): {markers}')
 
 
 if __name__ == '__main__':
