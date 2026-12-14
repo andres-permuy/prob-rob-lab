@@ -1,4 +1,14 @@
-"""Planar error-state Kalman filter for TurtleBot3."""
+"""
+Planar error-state Kalman filter for TurtleBot3.
+
+AI DISCLOSURE!!!
+
+Chat GPT helped me as a discussion peer and guide to explain how to best format the matrix calculations and sensors such as the 
+IMU. It also helped me debug errors I ran into invlolving wrapping, dimensions, and other random errors that came from my
+trying to adapt much of this code from the Lab 4 EKF model as a template.  
+
+The program logic itself is handwritten and based on lecuture notes and my midterm equation sheet.
+"""
 
 import math
 import numpy as np

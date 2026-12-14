@@ -12,9 +12,11 @@ The final project compares wheel encoders, an IMU, and both sensors together on 
 |---|---|
 | [final_project_launch.py](../../prob_rob_labs/launch/final_project_launch.py) | Starts the experiment with the bundled recordings or a selected bag. |
 | [final_project.yaml](../../prob_rob_labs/config/final_project.yaml) | Defines sensor combinations, robot geometry, initialization, noise settings, and timing. |
-| [automated_eval.py](../../prob_rob_labs/src/final_project/automated_eval.py) | Reads the bags, runs every filter configuration on each drive, writes the individual CSVs, and calls report.py after a full run. |
+| [automated_eval.py](../../prob_rob_labs/src/final_project/automated_eval.py) | Parses replay options, calls the study for each bag, and writes the results. |
+| [replay_study.py](../../prob_rob_labs/src/final_project/replay_study.py) | Initializes and calibrates filters, replays events on a shared clock, and scores the estimates. |
 | [experiment.py](../../prob_rob_labs/src/final_project/experiment.py) | Earlier version of the evaluation script, kept for reference. The launch and `ros2 run prob_rob_labs final_project` no longer use it. |
-| [eskf.py](../../prob_rob_labs/src/final_project/eskf.py) | Implements the ESKF, motion and measurement models, event timing, and error calculations. |
+| [eskf_and_data.py](../../prob_rob_labs/src/final_project/eskf_and_data.py) | Implements the active ESKF, including motion prediction and the wheel and IMU measurement updates. |
+| [ros_sensor_helper.py](../../prob_rob_labs/src/final_project/ros_sensor_helper.py) | Reads MCAP bags and decodes ROS 2 messages into timed events and reference poses. |
 | [report.py](../../prob_rob_labs/src/final_project/report.py) | Combines the current summaries, archives the traces, and draws the five report figures. |
 | [reference_ros_bag/](../../prob_rob_labs/src/final_project/reference_ros_bag/) | Contains an MCAP and its metadata for each recorded drive. |
 
@@ -161,4 +163,4 @@ python3 submission/lab6_EKF_filter/plot_errors.py "$d/encimu_cv.csv" "$d/odom.cs
 > - Rebuild and source the workspace after changing installed files or adding recordings.
 > - The default output requires a source checkout. A standalone install or an ambiguous workspace requires an explicit `--out` path.
 > - The replay leaves the source bags, report text, and videos untouched.
-> - The bag reader follows Lab 4 Assignment 9. The command response and encoder model draw on Lab 4 odometry. AI tools contributed to the original estimator prototype, replay automation, ROS integration, verification, and report graphics.
+> - The bag reader follows Lab 4 Assignment 9. The command response and encoder model draw on Lab 4 odometry. AI tools contributed to the original estimator prototype, replay timing and scoring, ROS input handling, verification, report graphics, and the recent code reorganization.
