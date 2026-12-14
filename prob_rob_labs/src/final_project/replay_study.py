@@ -4,8 +4,11 @@ AI Disclaimer:
 
 This script is split into two parts, primary architechtural design that is within scope of our project, and secondary code that is 
 using specific ros applications to run automated sequences whose syntax and execution is beyond the learning scope of the project and
-experiment.  AI (both ChatGPT & Claude) were used for the SECONDARY CODE SECTION to get the primary design working and connected to the
-rest of the experiment.
+experiment.  
+
+AI (both ChatGPT & Claude) were used for the SECONDARY CODE SECTION to get the primary design working and connected to the
+rest of the experiment.  For PRIMARY code, AI was used as a discussion peer and guide to determine what needed to be written,
+however, the code was written manually.
 """
 
 import math
@@ -310,19 +313,27 @@ def compare(t, estimates, poses, max_gap):
     # Align odometry and truth separately to the drive start.
     references = {}
     for name, rows in poses.items():
-        # Secondary support guards against an incomplete reference history.
+
+        # Coverage?
         if len(rows) < 2:
             raise ValueError(f"Missing {name} pose history")
         stamps, x, y, theta = np.asarray(sorted(rows)).T
         window = (stamps[1:] >= t[0]) & (stamps[:-1] <= t[-1])
-        if (stamps[0] > t[0] or stamps[-1] < t[-1]
-                or np.any(np.diff(stamps)[window] > max_gap)):
+
+        # Find the starting pose at t[0]
+        if (stamps[0] > t[0] or stamps[-1] < t[-1] or np.any(np.diff(stamps)[window] > max_gap)):
             raise ValueError(f"Incomplete {name} coverage")
 
         # Translate and rotate the recorded poses into their starting frame.
         x0, y0, yaw0 = interp_pose(t[0], stamps, x, y, theta)
-        c, s = np.cos(yaw0), np.sin(yaw0)
+
+        # Translate the recorded positions
         dx, dy = x - x0, y - y0
+
+        # Rotate by -yaw0
+        c, s = np.cos(yaw0), np.sin(yaw0)
+
+        # Sample the local poses
         local = (c * dx + s * dy, -s * dx + c * dy, wrap(theta - yaw0))
         references[name] = np.column_stack(interp_pose(t, stamps, *local))
 
@@ -336,14 +347,22 @@ def compare(t, estimates, poses, max_gap):
         if not np.isfinite(pose).all():
             raise ValueError(f"Nonfinite estimate for {name}")
 
+        
+        
+        
         # Keep signed traces in radians and report heading RMSE in degrees.
         ex, ey, eth = (pose - truth).T
+
+        # Heading Error processing (wrapped RMSE in [deg])
         eth = wrap(eth)
-        pos2 = ex**2 + ey**2
-        dist = np.sqrt(pos2)
+        heading_rmse_deg = np.degrees(np.sqrt((eth**2).mean()))
+
+        # Distance at each sample
+        dist = np.hypot(ex, ey)
+        position_rmse = np.sqrt(((dist)**2).mean())
+        final_position_error = dist[-1]
         tables[name] = np.column_stack((t, ex, ey, dist, eth, sigma, pose, truth))
-        summary.append((name, len(t), np.sqrt(pos2.mean()),
-                        np.degrees(np.sqrt((eth**2).mean())), dist[-1]))
+        summary.append((name, len(t), position_rmse, heading_rmse_deg, final_position_error))
     return tables, summary
 
 
