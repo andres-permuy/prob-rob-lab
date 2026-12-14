@@ -5,6 +5,10 @@ This repository contains our ROS 2 labs and final project for Columbia Universit
 The **[TurtleBot3 final project](submission/final_project/README.md)** compares six Error-State Kalman Filter (ESKF) configurations with stock odometry. One launch replays all nine recorded Gazebo drives and regenerates the [results](submission/final_project/data/nominal_replay.csv) and [figures](submission/final_project/figures/).
 
 ---
+## Final Report:
+
+[Final Report](/src/prob_rob_labs_ros_2/submission/final_project/ESKF_Final_Project_Overleaf.pdf)
+
 
 ## Main Components
 
