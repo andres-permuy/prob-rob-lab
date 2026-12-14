@@ -101,6 +101,9 @@ class EskfRunner:
                init['std_bg'], init['std_ba']]
         P = np.diag(np.square(std, dtype=float))
 
+
+
+
         # Only use readings strictly before the start marker.
         end = round(t * NS)
         begin = end - round(init.get('calibration_window_s', 2.0) * NS)
@@ -117,11 +120,11 @@ class EskfRunner:
             P[index, index] = float(init[std_key]) ** 2
 
         self.parked_imu.clear()
-        self.filter = ESKF(
-            x, P, self.max_dt,
-            process_var_per_sec=self.process_rates, command_model=self.command_model,
-        )
+        self.filter = ESKF(x, P, self.max_dt, process_var_per_sec=self.process_rates, command_model=self.command_model)
         self.t = t
+
+
+
 
     def advance(self, t, *, snapshot=False):
         """(ESKF) Predict to a sensor update or scoring time.
@@ -347,9 +350,9 @@ def compare(t, estimates, poses, max_gap):
         if not np.isfinite(pose).all():
             raise ValueError(f"Nonfinite estimate for {name}")
 
-        
-        
-        
+
+
+
         # Keep signed traces in radians and report heading RMSE in degrees.
         ex, ey, eth = (pose - truth).T
 
