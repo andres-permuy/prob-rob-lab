@@ -33,6 +33,7 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
+            'final_project = final_project.experiment:main',
             'door_controller = door_controller.door_controller:main',
             'feature_stats = lab3_bayes.feature_stats:main',
             'lab3_controller = lab3_bayes.controller:main',

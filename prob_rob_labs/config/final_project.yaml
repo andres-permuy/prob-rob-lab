@@ -1,0 +1,74 @@
+# Standard deviations are squared by the runner when it builds P0 and R.
+score_hz: 50
+max_gap_s: 0.1
+
+common:
+  # Robot geometry in meters.
+  robot:
+    wheel_radius: 0.033
+    wheel_separation: 0.287
+    imu_lever_arm_x: 0.0
+
+  # Initial pose and uncertainty in filter state order.
+  init:
+    min_samples: 360
+    pose: [0.0, 0.0, 0.0]  # x [m], y [m], theta [rad]
+    std_pose: [1.0e-3, 1.0e-3, 1.0e-3]  # m, m, rad
+    std_v: 0.01  # m/s
+    std_omega: 0.01  # rad/s
+    std_a: 0.1  # m/s^2
+    std_bg: 0.005  # rad/s
+    std_ba: 0.1  # m/s^2
+
+    # Estimate the active IMU biases while parked.
+    gyro_bias_calibration: true
+    accel_bias_calibration: true
+    calibration_window_s: 2.0
+    std_bg_calibrated: 2.0e-5  # rad/s
+    std_ba_calibrated: 0.01  # m/s^2
+
+  # Combine sensor noise with the extra uncertainty from the tuning runs.
+  noise:
+    imu_noise_scale: 1.0
+    gyro_std_gz: 2.0e-4  # rad/s
+    accel_std_gz: 1.7e-2  # m/s^2
+    gyro_std_extra: 2.6e-3  # rad/s
+    accel_std_extra: 1.2  # m/s^2
+    enc_std: 0.0  # rad/s
+    enc_std_extra: 0.185  # rad/s
+    bg_random_walk: 1.0e-5  # rad/s per sqrt(s)
+    ba_random_walk: 1.0e-3  # m/s^2 per sqrt(s)
+
+  # Process noise q is a variance per second.
+  process:
+    cv:  # command-independent prediction
+      q_omega: 0.016  # rad^2/s^3
+      q_a: 1.0  # m^2/s^5
+      q_v: 0.0  # m^2/s^3
+
+    cmd:  # command-driven prediction with Lab 4 angular lag
+      G_v: 0.982
+      a_max: 1.0  # m/s^2
+      tau_v_track: 0.02  # s
+      q_a: 0.0  # m^2/s^5
+      G_w: 0.997
+      tau_w: 0.0212  # s
+      sigma_u: [0.004449, 0.004392]  # command stds [m/s, rad/s]
+      q_v: 1.9e-3  # m^2/s^3
+      q_omega: 2.8e-2  # rad^2/s^3
+      cmd_timeout: 1.0  # s
+
+  # Limit prediction steps. A null sensor rate accepts every reading.
+  timing:
+    max_dt: 0.005  # s
+    enc_rate_hz: 50.0
+    imu_rate_hz: null
+
+# Compare the same three sensor combinations with and without commands.
+configs:
+  enc_cv:     {process: cv,  sensors: [encoders]}
+  imu_cv:     {process: cv,  sensors: [gyro, accel]}
+  encimu_cv:  {process: cv,  sensors: [encoders, gyro, accel]}
+  enc_cmd:    {process: cmd, sensors: [encoders]}
+  imu_cmd:    {process: cmd, sensors: [gyro, accel]}
+  encimu_cmd: {process: cmd, sensors: [encoders, gyro, accel]}
