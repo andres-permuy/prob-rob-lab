@@ -44,6 +44,27 @@ class ESKF:
         self.x[2] = math.remainder(theta + omega * dt, 2 * math.pi)
         self.x[3] = v + self.x[5] * dt
 
+        # F Jacobian
+        
+        # Linearize the motion step in state order [x, y, theta, v, omega, a, b_g, b_a].
+        F = np.eye(8)
+
+        # Position sensitivity to heading, forward speed, and yaw rate.
+        F[0, 2] = -v * dt * math.sin(theta_mid)
+        F[0, 3] = dt * math.cos(theta_mid)
+        F[0, 4] = F[0, 2] * (dt / 2.0)
+
+        F[1, 2] = v * dt * math.cos(theta_mid)
+        F[1, 3] = dt * math.sin(theta_mid)
+        F[1, 4] = F[1, 2] * (dt / 2.0)
+
+        # Yaw rate advances heading, and acceleration advances forward speed.
+        F[2, 4] = dt
+        F[3, 5] = dt
+
+        # Propagate the existing error covariance through the motion step.
+        self.Cov_err = F @ self.Cov_err @ F.T
+
     # ==============================================
     # Correction
     # ==============================================
